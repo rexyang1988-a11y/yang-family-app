@@ -86,10 +86,33 @@ const DEFAULT_STATE = {
   ]
 };
 
+// Convert legacy Drive uc?export=view links into Safari-compatible lh3 image links
+window.fixDriveUrl = (url) => {
+  if (!url || typeof url !== 'string') return url;
+  const m = url.match(/drive\.google\.com\/uc\?export=view&id=([^&]+)/);
+  if (m && m[1]) return `https://lh3.googleusercontent.com/d/${m[1]}`;
+  return url;
+};
+
+window.sanitizeAppStateUrls = (st) => {
+  if (!st) return st;
+  (st.members || []).forEach(m => {
+    if (m.avatar) m.avatar = window.fixDriveUrl(m.avatar);
+    (m.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
+  });
+  (st.covers || []).forEach(c => {
+    if (c.img) c.img = window.fixDriveUrl(c.img);
+  });
+  (st.properties || []).forEach(p => {
+    (p.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
+  });
+  return st;
+};
+
 function loadInitialState() {
   try {
     const cached = JSON.parse(localStorage.getItem('yang_cached_state') || 'null');
-    if (cached && cached.members) return { ...DEFAULT_STATE, ...cached };
+    if (cached && cached.members) return window.sanitizeAppStateUrls({ ...DEFAULT_STATE, ...cached });
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_STATE));
 }
@@ -176,6 +199,7 @@ window.setLang = (lang) => {
 };
 
 window.saveState = async () => {
+  window.sanitizeAppStateUrls(window.appState);
   try { localStorage.setItem('yang_cached_state', JSON.stringify(window.appState)); } catch (e) {}
   if (window.refreshAllUI) window.refreshAllUI();
   if (window._fbSaveState) await window._fbSaveState(window.appState);
@@ -211,7 +235,58 @@ window.broadcastFamilyPush = (title, body) => {
   } catch (e) {}
 };
 
+function compressImageToDataUrl(file) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const canvas = document.createElement('canvas');
+      const max = 1200;
+      let w = img.width, h = img.height;
+      if (w > max) { h = Math.round(h * (max / w)); w = max; }
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => resolve(null);
+    img.src = objUrl;
+  });
+}
+
 window.uploadFileOrCompress = async (file, folder) => {
+  const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+  window.showPushBanner('Uploading...', `${file.name} ကို သိမ်းဆည်းနေပါသည်...`);
+
+  if (isImage) {
+    const compressedDataUrl = await compressImageToDataUrl(file);
+    if (compressedDataUrl && window.appState.appsScriptUrl) {
+      try {
+        const cleanName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+        const res = await fetch(window.appState.appsScriptUrl, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'upload',
+            folder,
+            fileName: cleanName,
+            mimeType: 'image/jpeg',
+            base64: compressedDataUrl.split(',')[1]
+          })
+        });
+        const data = await res.json();
+        if (data?.url) {
+          window.showPushBanner('Uploaded', 'Google Drive သို့ ပုံတင်ပြီးပါပြီ');
+          return window.fixDriveUrl(data.url);
+        }
+      } catch (e) {}
+    }
+    if (compressedDataUrl) {
+      window.showPushBanner('Saved', 'ပုံသိမ်းဆည်းပြီးပါပြီ');
+      return compressedDataUrl;
+    }
+  }
+
+  // Non-image documents (PDF, etc.)
   if (window.appState.appsScriptUrl) {
     try {
       const base64 = await new Promise((resolve, reject) => {
@@ -225,25 +300,26 @@ window.uploadFileOrCompress = async (file, folder) => {
         body: JSON.stringify({ action: 'upload', folder, fileName: file.name, mimeType: file.type, base64 })
       });
       const data = await res.json();
-      if (data?.url) return data.url;
+      if (data?.url) {
+        window.showPushBanner('Uploaded', 'Google Drive သို့ ဖိုင်တင်ပြီးပါပြီ');
+        return window.fixDriveUrl(data.url);
+      }
     } catch (e) {}
   }
-  if (file.type.startsWith('image/')) {
-    return await new Promise((resolve) => {
-      const img = new Image();
-      const url = URL.createObjectURL(file);
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const max = 720;
-        let w = img.width, h = img.height;
-        if (w > max) { h = Math.round(h * (max / w)); w = max; }
-        canvas.width = w; canvas.height = h;
-        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
-      };
-      img.src = url;
-    });
-  }
+
   window.showPushBanner('Apps Script Needed', 'PDF/Document ဖိုင်တင်ရန် Admin Settings ထဲတွင် Google Apps Script URL အရင်ထည့်ပါ');
   return '#';
 };
+
+// Automatically sanitize legacy Drive URLs whenever UI refreshes
+window.addEventListener('DOMContentLoaded', () => {
+  if (typeof window.refreshAllUI === 'function') {
+    const _origRefresh = window.refreshAllUI;
+    window.refreshAllUI = () => {
+      window.sanitizeAppStateUrls(window.appState);
+      if (window.currentUser?.avatar) window.currentUser.avatar = window.fixDriveUrl(window.currentUser.avatar);
+      _origRefresh();
+    };
+    window.refreshAllUI();
+  }
+});
