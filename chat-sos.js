@@ -1,0 +1,560 @@
+let coverIndex = 0;
+let pinBuffer = '';
+let avatarTargetMemberId = null;
+let mapInstance = null;
+let mapMarkers = {};
+window.liveLocations = {};
+let locWatchId = null;
+let locExpireTimer = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let recInterval = null;
+let recSeconds = 0;
+let gsiReady = false;
+
+// ==================== EMERGENCY SOS & MEDICAL CARD ====================
+window.openSosModal = () => {
+  const me = window.currentUser;
+  const cardsHtml = (window.appState.members || []).map(m => `
+    <div class="bg-gray-50 border border-gray-200 rounded-2xl p-2.5 flex items-center justify-between gap-2">
+      <div>
+        <p class="text-xs font-extrabold text-gray-900">${m.name} (@${m.nick}) <span class="text-gray-400">• ${m.fam}</span></p>
+        <p class="text-[11px] text-gray-600">Allergy: <b>${m.allergy || 'None'}</b> ${m.insurance ? `• Ins: ${m.insurance}` : ''}</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-xl bg-red-600 text-white font-black text-xs shrink-0">${m.blood || '?'}</span>
+    </div>
+  `).join('');
+
+  window.openModal('🆘 Emergency SOS & Medical Card', `
+    <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-center space-y-2.5">
+      <p class="text-xs font-bold text-red-800 leading-relaxed">
+        အရေးပေါ် အခြေအနေ ကြုံတွေ့ပါက အောက်ပါခလုတ်ကို နှိပ်ပါ — သင့်လက်ရှိ GPS တည်နေရာ၊ သွေးအမျိုးအစား (<b>${me.blood || '-'}</b>) နှင့် မတည့်သည့်ဆေးစာရင်းကို မိသားစုဖုန်းအားလုံး၏ Lock Screen ဆီ ချက်ချင်းပို့ပေးပါမည်။
+      </p>
+      <button onclick="triggerEmergencySos()" class="w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-[0.98] text-white font-black text-sm shadow-lg shadow-red-200">
+        🆘 SEND EMERGENCY SOS ALERT NOW
+      </button>
+    </div>
+    <div class="pt-2 space-y-2">
+      <p class="text-xs font-extrabold text-gray-800">🩺 Family Emergency Medical Cards (Blood & Allergy)</p>
+      ${cardsHtml}
+    </div>
+  `);
+};
+
+window.triggerEmergencySos = async () => {
+  const me = window.currentUser;
+  window.closeModal();
+  const baseAlert = `🆘 EMERGENCY SOS: ${me.name} (@${me.nick}) အကူအညီ လိုအပ်နေပါသည်! Blood: ${me.blood || '-'} | Allergy: ${me.allergy || 'None'}`;
+  window.broadcastFamilyPush('🆘 EMERGENCY SOS ALERT!', baseAlert);
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+      const gpsMsg = `${baseAlert} • 📍 Location: ${mapsUrl}`;
+
+      window.broadcastFamilyPush('📍 SOS GPS LOCATION', `${me.nick} တည်နေရာ: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+      if (window._fbSendChat) {
+        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'text', text: gpsMsg, ts: Date.now() });
+      }
+      if (window._fbSaveLocation) {
+        await window._fbSaveLocation(me.id, {
+          memberId: me.id, name: me.nick, lat, lng, active: true, expiresAt: Date.now() + 720 * 60000
+        });
+      }
+    }, async () => {
+      if (window._fbSendChat) {
+        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'text', text: baseAlert, ts: Date.now() });
+      }
+    }, { enableHighAccuracy: true, timeout: 6000 });
+  }
+};
+
+// ==================== GOOGLE SIGN-IN & PIN LOGIN ====================
+function decodeJwtPayload(token) {
+  const base64Url = token.split('.')[1];
+  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(decodeURIComponent(atob(base64).split('').map(c =>
+    '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
+  ).join('')));
+}
+
+function handleGoogleCredentialResponse(response) {
+  document.getElementById('loginError').classList.add('hidden');
+  try {
+    const profile = decodeJwtPayload(response.credential);
+    const email = (profile.email || '').trim().toLowerCase();
+    if (window._fbSignInCredential) window._fbSignInCredential(response.credential);
+
+    const member = window.appState.members.find(m => m.role === 'adult' && m.email && m.email.trim().toLowerCase() === email);
+    if (member) {
+      if (!member.avatar && profile.picture) {
+        member.avatar = profile.picture;
+        window.saveState();
+      }
+      window.completeLogin(member);
+    } else {
+      const err = document.getElementById('loginError');
+      err.textContent = `(${profile.email}) သည် မိသားစုစာရင်းထဲတွင် မရှိသေးပါ။ Admin (Rex) မှ ထည့်သွင်းပေးရန် လိုအပ်ပါသည်။`;
+      err.classList.remove('hidden');
+    }
+  } catch (e) {
+    window.openSlowNetEmailLogin();
+  }
+}
+
+function initGoogleSignInButton() {
+  if (window.google?.accounts?.id) {
+    gsiReady = true;
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: handleGoogleCredentialResponse,
+      auto_select: false
+    });
+    window.google.accounts.id.renderButton(
+      document.getElementById("g_id_signin"),
+      { theme: "filled_blue", size: "large", shape: "pill", width: 270, text: "signin_with" }
+    );
+  } else {
+    setTimeout(initGoogleSignInButton, 600);
+  }
+}
+
+window.loginWithFamilyGmailBtn = () => {
+  if (gsiReady && window.google?.accounts?.id) {
+    window.google.accounts.id.prompt((notification) => {
+      if (notification.isNotDisplayed() || notification.isSkippedMoment()) window.openSlowNetEmailLogin();
+    });
+  } else {
+    window.openSlowNetEmailLogin();
+  }
+};
+
+window.openSlowNetEmailLogin = () => {
+  window.openModal('Family Gmail ဖြင့် ဝင်ရောက်ရန်', `
+    <p class="text-gray-600 leading-relaxed">သတ်မှတ်ထားသော မိသားစု Gmail လိပ်စာကို ရိုက်ထည့်ပါ-</p>
+    <input id="inpSlowEmail" type="email" placeholder="example@gmail.com" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" onkeydown="if(event.key==='Enter') submitSlowNetGmail()" />
+    <p id="slowEmailErr" class="text-red-600 font-bold hidden"></p>
+    <button onclick="submitSlowNetGmail()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm">Sign In</button>
+  `);
+};
+
+window.submitSlowNetGmail = () => {
+  const email = (document.getElementById('inpSlowEmail').value || '').trim().toLowerCase();
+  const err = document.getElementById('slowEmailErr');
+  if (!email) {
+    err.textContent = "Gmail လိပ်စာ ထည့်ပေးပါ";
+    err.classList.remove('hidden');
+    return;
+  }
+  const member = window.appState.members.find(m => m.role === 'adult' && m.email && m.email.trim().toLowerCase() === email);
+  if (member) {
+    window.closeModal();
+    window.completeLogin(member);
+  } else {
+    err.textContent = `(${email}) သည် မိသားစုစာရင်းထဲတွင် မရှိသေးပါ။ Admin (Rex) ၏ Settings တွင် အရင်ထည့်ပေးပါ။`;
+    err.classList.remove('hidden');
+  }
+};
+
+window.switchLoginMode = (mode) => {
+  const aTab = document.getElementById('tabAdult');
+  const kTab = document.getElementById('tabKid');
+  if (mode === 'adult') {
+    aTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm";
+    kTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500";
+    document.getElementById('adultLoginBox').classList.remove('hidden');
+    document.getElementById('kidLoginBox').classList.add('hidden');
+  } else {
+    kTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm";
+    aTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500";
+    document.getElementById('kidLoginBox').classList.remove('hidden');
+    document.getElementById('adultLoginBox').classList.add('hidden');
+  }
+};
+
+window.pressPin = (d) => {
+  if (pinBuffer.length >= 4) return;
+  pinBuffer += d;
+  updatePinDots();
+  if (pinBuffer.length === 4) {
+    const kid = window.appState.members.find(m => m.role === 'kid' && m.pin === pinBuffer);
+    if (kid) {
+      document.getElementById('kidError').classList.add('hidden');
+      window.completeLogin(kid);
+    } else {
+      const err = document.getElementById('kidError');
+      err.textContent = "PIN နံပါတ် မှားယွင်းနေပါသည်";
+      err.classList.remove('hidden');
+      setTimeout(() => { pinBuffer = ''; updatePinDots(); }, 500);
+    }
+  }
+};
+window.delPin = () => { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); };
+window.clearPin = () => { pinBuffer = ''; updatePinDots(); };
+function updatePinDots() {
+  document.querySelectorAll('.pin-dot').forEach((dot, idx) => dot.classList.toggle('bg-red-600', idx < pinBuffer.length));
+}
+
+window.completeLogin = (member) => {
+  window.currentUser = member;
+  localStorage.setItem('yang_session_id', member.id);
+  pinBuffer = '';
+  updatePinDots();
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('mainShell').classList.remove('hidden');
+
+  const isKid = member.role === 'kid';
+  document.getElementById('card-list').classList.toggle('hidden', isKid);
+  document.getElementById('card-vault').classList.toggle('hidden', isKid);
+  document.getElementById('nav-list').classList.toggle('hidden', isKid);
+  document.getElementById('nav-vault').classList.toggle('hidden', isKid);
+  document.getElementById('editFamNameBtn').classList.toggle('hidden', isKid);
+  document.getElementById('adminSettingsBtn').classList.toggle('hidden', isKid);
+  document.getElementById('addEventBtn').classList.toggle('hidden', isKid);
+  document.getElementById('kidCalNotice').classList.toggle('hidden', !isKid);
+
+  window.refreshAllUI();
+  if (window._fbSubscribeRealtime) window._fbSubscribeRealtime();
+  window.navigate('home');
+};
+
+window.logoutUser = () => {
+  window.currentUser = null;
+  localStorage.removeItem('yang_session_id');
+  if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect();
+  if (window._fbSignOut) window._fbSignOut();
+  document.getElementById('mainShell').classList.add('hidden');
+  document.getElementById('loginView').classList.remove('hidden');
+};
+
+// ==================== NAVIGATION & UI REFRESH ====================
+window.navigate = (page) => {
+  if (window.currentUser?.role === 'kid' && (page === 'list' || page === 'vault')) return;
+  document.querySelectorAll('.page-view').forEach(p => p.classList.add('hidden'));
+  document.getElementById(`page-${page}`).classList.remove('hidden');
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    const active = b.dataset.nav === page;
+    b.classList.toggle('text-red-600', active);
+    b.classList.toggle('text-gray-400', !active);
+  });
+  if (page === 'location') setTimeout(initOrRefreshMap, 120);
+  if (page === 'vault') window.renderVaultTab();
+  if (page === 'calendar') window.renderCalendarPage();
+};
+
+window.refreshAllUI = () => {
+  if (!window.currentUser) return;
+  const famObj = window.appState.families[window.currentUser.fam] || { name: window.currentUser.fam };
+  document.getElementById('headerFamilyName').textContent = famObj.name;
+  document.getElementById('headerUserRole').textContent = `${window.currentUser.fam} • ${window.currentUser.nick}`;
+
+  const avBtn = document.getElementById('headerAvatarBtn');
+  if (window.currentUser.avatar) avBtn.innerHTML = `<img src="${window.currentUser.avatar}" class="w-full h-full object-cover" />`;
+  else avBtn.textContent = window.currentUser.nick.charAt(0).toUpperCase();
+
+  window.renderCoverCarousel();
+  window.renderNewsTicker();
+  window.renderListPage();
+  window.renderCalendarPage();
+  if (!document.getElementById('page-vault').classList.contains('hidden')) window.renderVaultTab();
+};
+
+window.editFamilyName = () => {
+  const cur = window.appState.families[window.currentUser.fam]?.name || '';
+  window.openModal('Edit Family Name', `
+    <input id="inpFamName" type="text" value="${cur}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
+    <button onclick="saveFamName()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save</button>
+  `);
+};
+window.saveFamName = async () => {
+  const val = document.getElementById('inpFamName').value.trim();
+  if (val) { window.appState.families[window.currentUser.fam].name = val; await window.saveState(); }
+  window.closeModal();
+};
+
+// ==================== COVER CAROUSEL ====================
+window.renderCoverCarousel = () => {
+  const covers = window.appState.covers?.length ? window.appState.covers : [{ img: '', caption: '楊家 Yang Family' }];
+  if (coverIndex >= covers.length) coverIndex = 0;
+  const item = covers[coverIndex];
+  const box = document.getElementById('coverSlideImg');
+  box.style.backgroundImage = item.img
+    ? `linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.1)), url('${item.img}')`
+    : `linear-gradient(135deg, #DC2626, #991B1B)`;
+  document.getElementById('coverCounter').textContent = `${coverIndex + 1} / 6`;
+  document.getElementById('coverCaption').textContent = item.caption || '楊家 Family';
+  document.getElementById('coverDots').innerHTML = covers.map((_, i) =>
+    `<span class="h-1.5 rounded-full transition-all ${i === coverIndex ? 'w-5 bg-red-600' : 'w-1.5 bg-gray-300'}"></span>`
+  ).join('');
+};
+window.prevCover = () => { coverIndex = (coverIndex - 1 + window.appState.covers.length) % window.appState.covers.length; window.renderCoverCarousel(); };
+window.nextCover = () => { coverIndex = (coverIndex + 1) % window.appState.covers.length; window.renderCoverCarousel(); };
+
+window.openCoverManager = () => {
+  const rows = window.appState.covers.map((c, idx) => `
+    <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-11 h-11 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
+          ${c.img ? `<img src="${c.img}" class="w-full h-full object-cover" />` : idx + 1}
+        </div>
+        <input type="text" value="${c.caption}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full" />
+      </div>
+      <div class="flex gap-1 shrink-0">
+        <label class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold cursor-pointer">📷
+          <input type="file" accept="image/*" class="hidden" onchange="uploadCoverSlot(event, ${idx})" />
+        </label>
+        ${window.appState.covers.length > 1 ? `<button onclick="deleteCoverSlot(${idx})" class="px-2 py-1.5 rounded-lg bg-gray-200 text-gray-700 font-bold">✕</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+  window.openModal('Cover Photos (Max 6)', `
+    <div class="space-y-2.5">${rows}</div>
+    ${window.appState.covers.length < 6 ? `
+      <label class="mt-3 w-full py-3 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center gap-2 cursor-pointer">
+        + Add Cover Photo (${window.appState.covers.length}/6)
+        <input type="file" accept="image/*" class="hidden" onchange="addNewCoverPhoto(event)" />
+      </label>
+    ` : '<p class="text-center text-gray-500 font-semibold">ပုံ ၆ ပုံ ပြည့်ပါပြီ</p>'}
+  `);
+};
+window.updateCoverCaption = async (idx, val) => { window.appState.covers[idx].caption = val; await window.saveState(); };
+window.deleteCoverSlot = async (idx) => { window.appState.covers.splice(idx, 1); await window.saveState(); window.openCoverManager(); };
+window.uploadCoverSlot = async (e, idx) => {
+  const file = e.target.files[0]; if (!file) return;
+  window.appState.covers[idx].img = await window.uploadFileOrCompress(file, 'Covers');
+  await window.saveState(); window.openCoverManager();
+};
+window.addNewCoverPhoto = async (e) => {
+  const file = e.target.files[0]; if (!file || window.appState.covers.length >= 6) return;
+  const url = await window.uploadFileOrCompress(file, 'Covers');
+  window.appState.covers.push({ img: url, caption: '楊家 Family Moment' });
+  await window.saveState(); window.openCoverManager();
+};
+
+// ==================== FAMILY CHAT & VOICE ====================
+window.renderChatMessagesList = (msgs) => {
+  const box = document.getElementById('chatMessages');
+  box.innerHTML = '';
+  msgs.forEach(m => {
+    const isMe = m.senderId === window.currentUser?.id;
+    const senderObj = window.appState.members.find(x => x.id === m.senderId);
+    const avHtml = senderObj?.avatar
+      ? `<img src="${senderObj.avatar}" class="w-7 h-7 rounded-full object-cover shrink-0" />`
+      : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${(m.senderName || 'Y')[0]}</div>`;
+
+    let contentHtml = '';
+    if (m.kind === 'photo') contentHtml = `<img src="${m.mediaUrl}" class="rounded-xl max-h-48 object-cover mt-1" />`;
+    else if (m.kind === 'voice') contentHtml = `<audio controls src="${m.mediaUrl}" class="h-8 w-48 mt-1"></audio>`;
+    else contentHtml = `<p class="text-xs leading-relaxed break-words">${m.text}</p>`;
+
+    box.innerHTML += `
+      <div class="flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}">
+        ${avHtml}
+        <div class="max-w-[75%] rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
+          ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${m.senderName}</p>` : ''}
+          ${contentHtml}
+        </div>
+      </div>`;
+  });
+  box.scrollTop = box.scrollHeight;
+};
+
+window.sendChatText = async () => {
+  const inp = document.getElementById('chatInput');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'text', text, ts: Date.now() });
+  window.broadcastFamilyPush(`💬 ${window.currentUser.nick}`, text);
+};
+
+window.sendChatPhoto = async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  const url = await window.uploadFileOrCompress(file, 'Chat');
+  if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'photo', mediaUrl: url, ts: Date.now() });
+  window.broadcastFamilyPush(`📷 ${window.currentUser.nick}`, 'Sent a photo in Family Chat');
+};
+
+window.toggleVoiceRec = async () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') { window.stopAndSendVoice(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (!audioChunks.length) return;
+      const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/mp4' });
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'voice', mediaUrl: reader.result, ts: Date.now() });
+        window.broadcastFamilyPush(`🎤 ${window.currentUser.nick}`, 'Sent a voice message');
+      };
+      reader.readAsDataURL(blob);
+    };
+    mediaRecorder.start();
+    recSeconds = 0;
+    document.getElementById('recordingBar').classList.remove('hidden');
+    recInterval = setInterval(() => {
+      recSeconds++;
+      document.getElementById('recTimer').textContent = `0:${recSeconds < 10 ? '0' + recSeconds : recSeconds}`;
+      if (recSeconds >= 20) window.stopAndSendVoice();
+    }, 1000);
+  } catch (e) {
+    window.showPushBanner('Microphone', 'Browser တွင် Mic Permission ခွင့်ပြုပေးပါ');
+  }
+};
+window.stopAndSendVoice = () => { clearInterval(recInterval); document.getElementById('recordingBar').classList.add('hidden'); if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); };
+window.cancelVoiceRec = () => { clearInterval(recInterval); audioChunks = []; document.getElementById('recordingBar').classList.add('hidden'); if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); };
+
+// ==================== LIVE LOCATION SHARING ====================
+function initOrRefreshMap() {
+  if (!window.L) return;
+  if (!mapInstance) {
+    mapInstance = L.map('liveMap').setView([16.8409, 96.1735], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(mapInstance);
+  }
+  mapInstance.invalidateSize();
+  window.updateMapPins();
+}
+
+window.updateMapPins = () => {
+  if (!mapInstance || !window.L) return;
+  Object.values(mapMarkers).forEach(m => mapInstance.removeLayer(m));
+  mapMarkers = {};
+  const entries = Object.values(window.liveLocations);
+  entries.forEach(loc => {
+    mapMarkers[loc.memberId] = L.marker([loc.lat, loc.lng]).addTo(mapInstance)
+      .bindPopup(`<b>${loc.name}</b><br><a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" style="color:#DC2626;font-weight:bold;">Open in Google Maps</a>`);
+  });
+  if (entries.length) mapInstance.setView([entries[0].lat, entries[0].lng], 13);
+};
+
+window.startMyLocation = (minutes) => {
+  if (!navigator.geolocation) { window.showPushBanner('GPS Error', 'ဤဖုန်းတွင် GPS မရနိုင်ပါ'); return; }
+  const expiresAt = Date.now() + minutes * 60000;
+  document.getElementById('stopLocBtn').classList.remove('hidden');
+  document.getElementById('myLocStatus').textContent = `● Sharing Live (${minutes} mins)`;
+  document.getElementById('myLocStatus').className = "text-[11px] text-emerald-600 font-bold";
+
+  if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
+  locWatchId = navigator.geolocation.watchPosition(async (pos) => {
+    const payload = { memberId: window.currentUser.id, name: window.currentUser.nick, lat: pos.coords.latitude, lng: pos.coords.longitude, active: true, expiresAt };
+    window.liveLocations[window.currentUser.id] = payload;
+    window.renderActiveSharers();
+    window.updateMapPins();
+    if (window._fbSaveLocation) await window._fbSaveLocation(window.currentUser.id, payload);
+  }, () => {}, { enableHighAccuracy: true });
+
+  clearTimeout(locExpireTimer);
+  locExpireTimer = setTimeout(() => window.stopMyLocation(), minutes * 60000);
+  window.broadcastFamilyPush(`📍 ${window.currentUser.nick}`, `Live Location စတင်မျှဝေနေပါသည် (${minutes} mins)`);
+};
+
+window.stopMyLocation = async () => {
+  if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
+  clearTimeout(locExpireTimer);
+  document.getElementById('stopLocBtn').classList.add('hidden');
+  document.getElementById('myLocStatus').textContent = "လက်ရှိ ပိတ်ထားပါသည် (Private)";
+  document.getElementById('myLocStatus').className = "text-[11px] text-gray-500";
+  delete window.liveLocations[window.currentUser.id];
+  window.renderActiveSharers();
+  window.updateMapPins();
+  if (window._fbSaveLocation) await window._fbSaveLocation(window.currentUser.id, { active: false, expiresAt: 0 });
+};
+
+window.renderActiveSharers = () => {
+  const list = Object.values(window.liveLocations);
+  document.getElementById('homeLocBadge').textContent = `${list.length} Live`;
+  document.getElementById('activeSharersList').innerHTML = list.map(l => `
+    <div class="bg-white border border-emerald-200 rounded-2xl p-3 flex items-center justify-between">
+      <div>
+        <p class="text-xs font-extrabold text-gray-900">📍 ${l.name} (Sharing Live)</p>
+        <p class="text-[11px] text-gray-500">${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</p>
+      </div>
+      <a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" class="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Google Maps</a>
+    </div>
+  `).join('') || '<p class="text-xs text-gray-400 text-center py-2">လက်ရှိ Location Share ထားသူ မရှိသေးပါ</p>';
+};
+
+// ==================== ADMIN SETTINGS & MANUAL DRIVE BACKUP ====================
+window.openAdminSettings = () => {
+  const adultRows = window.appState.members.filter(m => m.role === 'adult').map(m => `
+    <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+      <p class="font-bold text-gray-900">${m.name} (@${m.nick}) — ${m.fam}</p>
+      <input type="email" value="${m.email || ''}" onchange="updateMemberEmail('${m.id}', this.value)" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="mt-1 w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs" />
+    </div>
+  `).join('');
+
+  window.openModal('⚙️ Family Admin Settings', `
+    <div class="space-y-2">
+      <p class="font-extrabold text-red-600">1. Google Apps Script URL (Drive, Noti & Backup)</p>
+      <input id="inpScriptUrl" type="url" value="${window.appState.appsScriptUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs" />
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="saveScriptUrl()" class="py-2 rounded-xl bg-gray-900 text-white font-bold">Save URL</button>
+        <button onclick="triggerManualBackup()" class="py-2 rounded-xl bg-emerald-600 text-white font-bold">☁️ Backup Now</button>
+      </div>
+    </div>
+    <div class="space-y-2 pt-3 border-t border-gray-100">
+      <p class="font-extrabold text-red-600">2. Adult Gmail Accounts (Grandparents & Family)</p>
+      ${adultRows}
+    </div>
+  `);
+};
+
+window.saveScriptUrl = async () => {
+  window.appState.appsScriptUrl = document.getElementById('inpScriptUrl').value.trim();
+  await window.saveState();
+  window.showPushBanner('Saved', 'Google Apps Script URL သိမ်းဆည်းပြီးပါပြီ');
+};
+
+window.triggerManualBackup = async () => {
+  if (!window.appState.appsScriptUrl) {
+    window.showPushBanner('URL Required', 'Google Apps Script URL အရင်ထည့်ပါ');
+    return;
+  }
+  window.showPushBanner('Backing Up...', 'Google Drive (Yang_Family_Vault/Backups) ထဲသို့ သိမ်းဆည်းနေပါသည်...');
+  try {
+    await fetch(window.appState.appsScriptUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'backup' })
+    });
+    setTimeout(() => window.showPushBanner('Backup Complete', 'Google Drive ထဲသို့ Backup ဖိုင် သိမ်းဆည်းပြီးပါပြီ'), 1500);
+  } catch (e) {}
+};
+
+window.updateMemberEmail = async (mId, email) => {
+  const m = window.appState.members.find(x => x.id === mId);
+  if (m) { m.email = email.trim(); await window.saveState(); }
+};
+
+window.triggerAvatarUpload = (mId) => { avatarTargetMemberId = mId; document.getElementById('avatarInput').click(); };
+window.handleAvatarFile = async (e) => {
+  const file = e.target.files[0]; if (!file || !avatarTargetMemberId) return;
+  const url = await window.uploadFileOrCompress(file, 'Avatars');
+  const m = window.appState.members.find(x => x.id === avatarTargetMemberId);
+  if (m) { m.avatar = url; await window.saveState(); }
+};
+
+window.enablePushNotifications = () => {
+  if (window._fbEnablePush) window._fbEnablePush();
+  else window.showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
+};
+
+// INSTANT SYNCHRONOUS BOOTSTRAP
+initGoogleSignInButton();
+window.setLang(window.currentLang);
+const _savedSessionId = localStorage.getItem('yang_session_id');
+if (_savedSessionId) {
+  const _found = window.appState.members.find(m => m.id === _savedSessionId);
+  if (_found) window.completeLogin(_found);
+}
+setTimeout(() => {
+  const badge = document.getElementById('connStatus');
+  if (badge && badge.textContent.includes('Syncing')) badge.textContent = "● Local Ready (Slow Net)";
+}, 6000);
