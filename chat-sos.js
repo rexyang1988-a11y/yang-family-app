@@ -246,6 +246,7 @@ window.navigate = (page) => {
 
 window.refreshAllUI = () => {
   if (!window.currentUser) return;
+  if (window.sanitizeAppStateUrls) window.sanitizeAppStateUrls(window.appState);
   const famObj = window.appState.families[window.currentUser.fam] || { name: window.currentUser.fam };
   document.getElementById('headerFamilyName').textContent = famObj.name;
   document.getElementById('headerUserRole').textContent = `${window.currentUser.fam} • ${window.currentUser.nick}`;
@@ -274,42 +275,87 @@ window.saveFamName = async () => {
   window.closeModal();
 };
 
-// ==================== COVER CAROUSEL ====================
+// ==================== COVER CAROUSEL & POSITION/ZOOM ADJUSTER ====================
 window.renderCoverCarousel = () => {
   const covers = window.appState.covers?.length ? window.appState.covers : [{ img: '', caption: '楊家 Yang Family' }];
   if (coverIndex >= covers.length) coverIndex = 0;
   const item = covers[coverIndex];
   const box = document.getElementById('coverSlideImg');
-  box.style.backgroundImage = item.img
-    ? `linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.1)), url('${item.img}')`
-    : `linear-gradient(135deg, #DC2626, #991B1B)`;
-  document.getElementById('coverCounter').textContent = `${coverIndex + 1} / 6`;
+  box.classList.add('relative', 'overflow-hidden');
+
+  const contentRow = box.querySelector('div:last-of-type');
+  if (contentRow) contentRow.classList.add('relative', 'z-10');
+
+  let bgImg = document.getElementById('coverBgImgTag');
+  let bgGrad = document.getElementById('coverBgGradTag');
+  if (!bgImg) {
+    bgImg = document.createElement('img');
+    bgImg.id = 'coverBgImgTag';
+    bgImg.className = 'absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-all duration-300';
+    box.prepend(bgImg);
+  }
+  if (!bgGrad) {
+    bgGrad = document.createElement('div');
+    bgGrad.id = 'coverBgGradTag';
+    bgGrad.className = 'absolute inset-0 pointer-events-none';
+    box.insertBefore(bgGrad, bgImg.nextSibling);
+  }
+
+  const posX = item.posX !== undefined ? Number(item.posX) : 50;
+  const posY = item.posY !== undefined ? Number(item.posY) : 20;
+  const zoom = item.zoom !== undefined ? Number(item.zoom) : 100;
+
+  if (item.img) {
+    bgImg.src = item.img;
+    bgImg.style.display = 'block';
+    bgImg.style.objectPosition = `${posX}% ${posY}%`;
+    bgImg.style.transform = `scale(${zoom / 100})`;
+    bgImg.style.transformOrigin = `${posX}% ${posY}%`;
+    bgGrad.style.background = 'linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.06))';
+    box.style.backgroundImage = 'none';
+  } else {
+    bgImg.style.display = 'none';
+    bgGrad.style.background = 'linear-gradient(135deg, #DC2626, #991B1B)';
+    box.style.backgroundImage = 'none';
+  }
+
+  document.getElementById('coverCounter').textContent = `${coverIndex + 1} / ${covers.length}`;
   document.getElementById('coverCaption').textContent = item.caption || '楊家 Family';
-  document.getElementById('coverDots').innerHTML = covers.map((_, i) =>
-    `<span class="h-1.5 rounded-full transition-all ${i === coverIndex ? 'w-5 bg-red-600' : 'w-1.5 bg-gray-300'}"></span>`
+
+  const dotsEl = document.getElementById('coverDots');
+  dotsEl.className = 'absolute bottom-1.5 left-1/2 -translate-x-1/2 flex justify-center gap-1.5 z-10 pointer-events-none';
+  dotsEl.innerHTML = covers.map((_, i) =>
+    `<span class="h-1.5 rounded-full transition-all ${i === coverIndex ? 'w-4 bg-white' : 'w-1.5 bg-white/45'}"></span>`
   ).join('');
 };
 window.prevCover = () => { coverIndex = (coverIndex - 1 + window.appState.covers.length) % window.appState.covers.length; window.renderCoverCarousel(); };
 window.nextCover = () => { coverIndex = (coverIndex + 1) % window.appState.covers.length; window.renderCoverCarousel(); };
 
 window.openCoverManager = () => {
-  const rows = window.appState.covers.map((c, idx) => `
-    <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-11 h-11 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
-          ${c.img ? `<img src="${c.img}" class="w-full h-full object-cover" />` : idx + 1}
+  const rows = window.appState.covers.map((c, idx) => {
+    const posX = c.posX !== undefined ? Number(c.posX) : 50;
+    const posY = c.posY !== undefined ? Number(c.posY) : 20;
+    return `
+      <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <div class="w-11 h-11 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
+            ${c.img ? `<img src="${c.img}" style="object-position:${posX}% ${posY}%" class="w-full h-full object-cover" />` : idx + 1}
+          </div>
+          <input type="text" value="${c.caption}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full min-w-0" />
         </div>
-        <input type="text" value="${c.caption}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full" />
+        <div class="flex items-center gap-1 shrink-0">
+          ${c.img ? `<button onclick="openCoverAdjuster(${idx})" class="px-2 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-extrabold text-[11px]" title="Adjust Position">🎯 ချိန်မည်</button>` : ''}
+          <label class="px-2 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold cursor-pointer">📷
+            <input type="file" accept="image/*" class="hidden" onchange="uploadCoverSlot(event, ${idx})" />
+          </label>
+          ${window.appState.covers.length > 1 ? `<button onclick="deleteCoverSlot(${idx})" class="px-2 py-1.5 rounded-lg bg-gray-200 text-gray-700 font-bold">✕</button>` : ''}
+        </div>
       </div>
-      <div class="flex gap-1 shrink-0">
-        <label class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold cursor-pointer">📷
-          <input type="file" accept="image/*" class="hidden" onchange="uploadCoverSlot(event, ${idx})" />
-        </label>
-        ${window.appState.covers.length > 1 ? `<button onclick="deleteCoverSlot(${idx})" class="px-2 py-1.5 rounded-lg bg-gray-200 text-gray-700 font-bold">✕</button>` : ''}
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
+
   window.openModal('Cover Photos (Max 6)', `
+    <p class="text-[11px] text-gray-500">ပုံတင်ပြီးနောက် <b>🎯 ချိန်မည်</b> ကို နှိပ်၍ ခေါင်းပိုင်းမြင်ရအောင် အပေါ်/အောက် ချိန်ညှိနိုင်ပါသည်။</p>
     <div class="space-y-2.5">${rows}</div>
     ${window.appState.covers.length < 6 ? `
       <label class="mt-3 w-full py-3 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center gap-2 cursor-pointer">
@@ -319,18 +365,138 @@ window.openCoverManager = () => {
     ` : '<p class="text-center text-gray-500 font-semibold">ပုံ ၆ ပုံ ပြည့်ပါပြီ</p>'}
   `);
 };
+
+window.openCoverAdjuster = (idx) => {
+  const c = window.appState.covers[idx];
+  if (!c || !c.img) return;
+  const posX = c.posX !== undefined ? Number(c.posX) : 50;
+  const posY = c.posY !== undefined ? Number(c.posY) : 20;
+  const zoom = c.zoom !== undefined ? Number(c.zoom) : 100;
+
+  window.openModal(`🎯 Adjust Cover Photo (${idx + 1})`, `
+    <p class="text-[11px] text-gray-600 font-medium">ပုံပေါ်တွင် လက်ဖြင့် အပေါ်/အောက် ဆွဲရွှေ့၍ ဖြစ်စေ၊ အောက်ပါ Slider များဖြင့် ဖြစ်စေ စိတ်ကြိုက်ချိန်ညှိပါ—</p>
+
+    <!-- Live Interactive Drag Preview Box -->
+    <div id="adjPreviewBox" style="touch-action: none;" class="relative w-full h-44 rounded-3xl overflow-hidden bg-red-950 border-2 border-red-300 shadow-inner cursor-grab active:cursor-grabbing select-none">
+      <img id="adjPreviewImg" src="${c.img}" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
+      <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.05));"></div>
+      <span class="absolute top-2.5 left-1/2 -translate-x-1/2 bg-black/55 text-white text-[10px] font-bold px-2.5 py-1 rounded-full pointer-events-none">✋ လက်ဖြင့် ဆွဲရွှေ့နိုင်ပါသည်</span>
+      <p class="absolute bottom-3 left-4 text-white font-bold text-sm pointer-events-none truncate max-w-[85%]">${c.caption || ''}</p>
+    </div>
+
+    <!-- Quick 1-Tap Presets -->
+    <div class="grid grid-cols-3 gap-2">
+      <button type="button" onclick="setCoverPreset(50, 10, 100)" class="py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-extrabold text-[11px]">⬆️ အပေါ်ပိုင်း (Heads)</button>
+      <button type="button" onclick="setCoverPreset(50, 50, 100)" class="py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-extrabold text-[11px]">⏺ အလယ် (Center)</button>
+      <button type="button" onclick="setCoverPreset(50, 88, 100)" class="py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-extrabold text-[11px]">⬇️ အောက်ပိုင်း</button>
+    </div>
+
+    <!-- Precision Sliders -->
+    <div class="space-y-2.5 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+      <div>
+        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
+          <span>↕️ အပေါ် / အောက် (Vertical)</span>
+          <span id="valPosY">${posY}%</span>
+        </div>
+        <input id="adjPosY" type="range" min="0" max="100" value="${posY}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
+      </div>
+      <div>
+        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
+          <span>↔️ ဘယ် / ညာ (Horizontal)</span>
+          <span id="valPosX">${posX}%</span>
+        </div>
+        <input id="adjPosX" type="range" min="0" max="100" value="${posX}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
+      </div>
+      <div>
+        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
+          <span>🔍 Zoom (အနီး / အဝေး)</span>
+          <span id="valZoom">${zoom}%</span>
+        </div>
+        <input id="adjZoom" type="range" min="100" max="160" value="${zoom}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 pt-1">
+      <button type="button" onclick="openCoverManager()" class="py-3 rounded-xl bg-gray-200 text-gray-800 font-bold">Back</button>
+      <button type="button" onclick="saveCoverAdjust(${idx})" class="py-3 rounded-xl bg-red-600 text-white font-bold shadow-md shadow-red-100">✓ Save Position</button>
+    </div>
+  `);
+
+  // Attach Touch/Pointer Drag Handler
+  const box = document.getElementById('adjPreviewBox');
+  let dragging = false, startX = 0, startY = 0, origX = posX, origY = posY;
+  box.onpointerdown = (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    origX = Number(document.getElementById('adjPosX').value);
+    origY = Number(document.getElementById('adjPosY').value);
+    box.setPointerCapture(e.pointerId);
+  };
+  box.onpointermove = (e) => {
+    if (!dragging) return;
+    const rect = box.getBoundingClientRect();
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const nx = Math.max(0, Math.min(100, Math.round(origX - (dx / rect.width) * 100)));
+    const ny = Math.max(0, Math.min(100, Math.round(origY - (dy / rect.height) * 100)));
+    document.getElementById('adjPosX').value = nx;
+    document.getElementById('adjPosY').value = ny;
+    window.syncCoverPreview();
+  };
+  box.onpointerup = () => { dragging = false; };
+  box.onpointercancel = () => { dragging = false; };
+};
+
+window.setCoverPreset = (x, y, z) => {
+  document.getElementById('adjPosX').value = x;
+  document.getElementById('adjPosY').value = y;
+  document.getElementById('adjZoom').value = z;
+  window.syncCoverPreview();
+};
+
+window.syncCoverPreview = () => {
+  const x = Number(document.getElementById('adjPosX').value);
+  const y = Number(document.getElementById('adjPosY').value);
+  const z = Number(document.getElementById('adjZoom').value);
+  document.getElementById('valPosX').textContent = `${x}%`;
+  document.getElementById('valPosY').textContent = `${y}%`;
+  document.getElementById('valZoom').textContent = `${z}%`;
+  const img = document.getElementById('adjPreviewImg');
+  if (img) {
+    img.style.objectPosition = `${x}% ${y}%`;
+    img.style.transform = `scale(${z / 100})`;
+    img.style.transformOrigin = `${x}% ${y}%`;
+  }
+};
+
+window.saveCoverAdjust = async (idx) => {
+  window.appState.covers[idx].posX = Number(document.getElementById('adjPosX').value);
+  window.appState.covers[idx].posY = Number(document.getElementById('adjPosY').value);
+  window.appState.covers[idx].zoom = Number(document.getElementById('adjZoom').value);
+  coverIndex = idx;
+  await window.saveState();
+  window.openCoverManager();
+};
+
 window.updateCoverCaption = async (idx, val) => { window.appState.covers[idx].caption = val; await window.saveState(); };
 window.deleteCoverSlot = async (idx) => { window.appState.covers.splice(idx, 1); await window.saveState(); window.openCoverManager(); };
 window.uploadCoverSlot = async (e, idx) => {
   const file = e.target.files[0]; if (!file) return;
   window.appState.covers[idx].img = await window.uploadFileOrCompress(file, 'Covers');
-  await window.saveState(); window.openCoverManager();
+  window.appState.covers[idx].posX = 50;
+  window.appState.covers[idx].posY = 20;
+  window.appState.covers[idx].zoom = 100;
+  await window.saveState();
+  window.openCoverAdjuster(idx);
 };
 window.addNewCoverPhoto = async (e) => {
   const file = e.target.files[0]; if (!file || window.appState.covers.length >= 6) return;
   const url = await window.uploadFileOrCompress(file, 'Covers');
-  window.appState.covers.push({ img: url, caption: '楊家 Family Moment' });
-  await window.saveState(); window.openCoverManager();
+  window.appState.covers.push({ img: url, caption: '楊家 Family Moment', posX: 50, posY: 20, zoom: 100 });
+  const newIdx = window.appState.covers.length - 1;
+  await window.saveState();
+  window.openCoverAdjuster(newIdx);
 };
 
 // ==================== FAMILY CHAT & VOICE ====================
