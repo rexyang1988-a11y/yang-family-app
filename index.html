@@ -10,6 +10,7 @@
   <title>楊家 YANG FAMILY — Digital Vault & Management</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='290' font-weight='900' fill='%23FFFFFF' font-family='serif'%3E%E6%A5%8A%3C/text%3E%3C/svg%3E" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -123,12 +124,12 @@
           <button id="tabKid" onclick="switchLoginMode('kid')" class="py-2.5 text-xs font-bold rounded-xl text-gray-500" data-i18n="kidTab">Kids (PIN)</button>
         </div>
 
-        <!-- ADULT GOOGLE SIGN-IN PANEL -->
+        <!-- ADULT DIRECT GOOGLE SIGN-IN PANEL (NO VPN NEEDED) -->
         <div id="adultLoginBox" class="space-y-4">
           <div class="bg-red-50/70 border border-red-100 rounded-2xl p-4 text-center">
             <p class="text-xs text-gray-700 font-medium leading-relaxed" data-i18n="googleDesc">မိသားစုဝင် လူကြီးများ သတ်မှတ်ထားသော Gmail ဖြင့် တစ်ချက်နှိပ် ဝင်ရောက်ပါ။</p>
-            <button onclick="loginWithGoogle()" class="mt-3.5 w-full py-3.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-red-200 flex items-center justify-center gap-2.5 transition">
-              <svg class="w-4 h-4 bg-white rounded-full p-0.5" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.4 7.4 24 12 24z"/></svg>
+            <div id="g_id_signin" class="flex justify-center mt-3.5 min-h-[44px]"></div>
+            <button id="fallbackGoogleBtn" onclick="triggerGooglePrompt()" class="hidden mt-3 w-full py-3.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-red-200 flex items-center justify-center gap-2.5 transition">
               <span data-i18n="googleBtn">Sign in with Family Gmail</span>
             </button>
           </div>
@@ -521,8 +522,8 @@
   <!-- ==================== FIREBASE & APP LOGIC ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAuth, GoogleAuthProvider, signInWithCredential, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, setDoc, addDoc, collection, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
     const firebaseConfig = {
@@ -533,6 +534,7 @@
       messagingSenderId: "613539962300",
       appId: "1:613539962300:web:9018717288d16cb0cc5fb9"
     };
+    const GOOGLE_CLIENT_ID = "613539962300-tjr5ml93prsmr1c1v5s8jesumg4dloa5.apps.googleusercontent.com";
     const VAPID_KEY = "BDp8J2POPCuOBPKV_H8O2FfIXe-haRxKKF22VIm-AG6uXXwlzONN3c42_mBMfZxTLm8PjUlwudA2Dg6Ymh6cR4M";
 
     const app = initializeApp(firebaseConfig);
@@ -685,165 +687,35 @@
       });
     };
 
-    // FIRESTORE REAL-TIME SYNC
-    const stateRef = doc(db, "appState", "main");
-    onSnapshot(stateRef, async (snap) => {
-      document.getElementById('connStatus').textContent = "● Live Synced";
-      document.getElementById('connStatus').className = "text-[10px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
-      if (snap.exists()) {
-        const data = snap.data();
-        state = { ...DEFAULT_STATE, ...data };
-        if (currentUser) {
-          const updatedMe = state.members.find(m => m.id === currentUser.id);
-          if (updatedMe) currentUser = updatedMe;
-          refreshAllUI();
-        }
-      } else {
-        await setDoc(stateRef, DEFAULT_STATE);
-      }
-    }, (err) => {
-      document.getElementById('connStatus').textContent = "● Offline Mode";
-    });
-
-    async function saveState() {
-      await setDoc(stateRef, state, { merge: true });
-      refreshAllUI();
+    // DIRECT GOOGLE IDENTITY SERVICES (BYPASSES FIREBASEAPP.COM - WORKS IN MYANMAR WITHOUT VPN)
+    function decodeJwtPayload(token) {
+      const base64Url = token.split('.')[1];
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const jsonPayload = decodeURIComponent(atob(base64).split('').map(c =>
+        '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
+      ).join(''));
+      return JSON.parse(jsonPayload);
     }
 
-    // AUTHENTICATION (GOOGLE SIGN-IN + KID PIN)
-    getRedirectResult(auth).then((res) => {
-      if (res?.user?.email) matchAdultEmail(res.user.email);
-    }).catch(() => {});
-
-    onAuthStateChanged(auth, (user) => {
-      if (user?.email && !currentUser) {
-        matchAdultEmail(user.email);
-      }
-    });
-
-    function matchAdultEmail(email) {
-      const clean = email.trim().toLowerCase();
-      const member = state.members.find(m => m.role === 'adult' && m.email && m.email.trim().toLowerCase() === clean);
-      if (member) {
-        completeLogin(member);
-      } else {
-        const err = document.getElementById('loginError');
-        err.textContent = `(${email}) သည် မိသားစုစာရင်းထဲတွင် မရှိသေးပါ။ Admin (Rex) မှ ထည့်သွင်းပေးရန် လိုအပ်ပါသည်။`;
-        err.classList.remove('hidden');
-        signOut(auth);
-      }
-    }
-
-    window.loginWithGoogle = async () => {
+    function handleGoogleCredentialResponse(response) {
       document.getElementById('loginError').classList.add('hidden');
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
       try {
-        const res = await signInWithPopup(auth, provider);
-        if (res?.user?.email) matchAdultEmail(res.user.email);
-      } catch (e) {
-        // Fallback for iOS Home Screen Standalone PWA
-        try {
-          await signInWithRedirect(auth, provider);
-        } catch (err2) {
-          const err = document.getElementById('loginError');
-          err.textContent = "Sign-in Error: " + err2.message;
-          err.classList.remove('hidden');
-        }
-      }
-    };
+        const profile = decodeJwtPayload(response.credential);
+        const email = (profile.email || '').trim().toLowerCase();
+        // Also link credential to Firebase Auth silently in background
+        const cred = GoogleAuthProvider.credential(response.credential);
+        signInWithCredential(auth, cred).catch(() => {});
 
-    window.switchLoginMode = (mode) => {
-      const aTab = document.getElementById('tabAdult');
-      const kTab = document.getElementById('tabKid');
-      if (mode === 'adult') {
-        aTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm";
-        kTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500";
-        document.getElementById('adultLoginBox').classList.remove('hidden');
-        document.getElementById('kidLoginBox').classList.add('hidden');
-      } else {
-        kTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm";
-        aTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500";
-        document.getElementById('kidLoginBox').classList.remove('hidden');
-        document.getElementById('adultLoginBox').classList.add('hidden');
-      }
-    };
-
-    window.pressPin = (d) => {
-      if (pinBuffer.length >= 4) return;
-      pinBuffer += d;
-      updatePinDots();
-      if (pinBuffer.length === 4) {
-        const kid = state.members.find(m => m.role === 'kid' && m.pin === pinBuffer);
-        if (kid) {
-          document.getElementById('kidError').classList.add('hidden');
-          completeLogin(kid);
+        const member = state.members.find(m => m.role === 'adult' && m.email && m.email.trim().toLowerCase() === email);
+        if (member) {
+          if (!member.avatar && profile.picture) {
+            member.avatar = profile.picture;
+            saveState();
+          }
+          completeLogin(member);
         } else {
-          const err = document.getElementById('kidError');
-          err.textContent = "PIN နံပါတ် မှားယွင်းနေပါသည်";
-          err.classList.remove('hidden');
-          setTimeout(() => { pinBuffer = ''; updatePinDots(); }, 500);
-        }
-      }
-    };
-    window.delPin = () => { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); };
-    window.clearPin = () => { pinBuffer = ''; updatePinDots(); };
-    function updatePinDots() {
-      document.querySelectorAll('.pin-dot').forEach((dot, idx) => {
-        dot.classList.toggle('bg-red-600', idx < pinBuffer.length);
-      });
-    }
-
-    function completeLogin(member) {
-      currentUser = member;
-      pinBuffer = '';
-      updatePinDots();
-      document.getElementById('loginView').classList.add('hidden');
-      document.getElementById('mainShell').classList.remove('hidden');
-
-      // Apply Role Permissions (Kids vs Adults)
-      const isKid = member.role === 'kid';
-      document.getElementById('card-list').classList.toggle('hidden', isKid);
-      document.getElementById('card-vault').classList.toggle('hidden', isKid);
-      document.getElementById('nav-list').classList.toggle('hidden', isKid);
-      document.getElementById('nav-vault').classList.toggle('hidden', isKid);
-      document.getElementById('editFamNameBtn').classList.toggle('hidden', isKid);
-      document.getElementById('adminSettingsBtn').classList.toggle('hidden', isKid);
-      document.getElementById('addEventBtn').classList.toggle('hidden', isKid);
-      document.getElementById('kidCalNotice').classList.toggle('hidden', !isKid);
-
-      refreshAllUI();
-      subscribeChatAndLocations();
-      navigate('home');
-    }
-
-    window.logoutUser = async () => {
-      currentUser = null;
-      await signOut(auth).catch(() => {});
-      document.getElementById('mainShell').classList.add('hidden');
-      document.getElementById('loginView').classList.remove('hidden');
-    };
-
-    // PUSH NOTIFICATIONS (FCM + APPS SCRIPT BRIDGE)
-    window.enablePushNotifications = async () => {
-      if (!('Notification' in window)) {
-        showPushBanner('Browser Notice', 'ဤ Browser တွင် Push Notification မရနိုင်ပါ (Safari မှ Add to Home Screen လုပ်ပြီး ဖွင့်ပါ)');
-        return;
-      }
-      const perm = await Notification.requestPermission();
-      if (perm === 'granted' && messaging) {
-        try {
-          const reg = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
-          const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-          if (token && currentUser) {
-            await setDoc(doc(db, "fcmTokens", currentUser.id), {
-              memberId: currentUser.id,
-              name: currentUser.nick,
-              token: token,
-              updatedAt: serverTimestamp()
-            });
-            document.getElementById('notiDot').classList.replace('bg-red-600', 'bg-emerald-500');
-            showPushBanner('Push Notifications Enabled', `${currentUser.nick} ၏ ဖုန်းတွင် Noti Banner ဖွင့်ပြီးပါပြီ`);
+          const err = document.getElementById('loginError');
+          err.textContent = `(${profile.email}) သည် မိသားစုစာရင်းထဲတွင် မရှိသေးပါ။ Admin (Rex) မှ ထည့်သွင်းပေးရန် လိုအပ်ပါသည်။`; err.classList.remove('hidden'); } } catch (e) { const err = document.getElementById('loginError'); err.textContent = "Google Login Error: " + e.message; err.classList.remove('hidden'); } }  function initGoogleSignInButton() { if (window.google?.accounts?.id) { window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleGoogleCredentialResponse, auto_select: false }); window.google.accounts.id.renderButton( document.getElementById("g_id_signin"), { theme: "filled_blue", size: "large", shape: "pill", width: 280, text: "signin_with" } ); } else { setTimeout(initGoogleSignInButton, 400); } } window.triggerGooglePrompt = () => { if (window.google?.accounts?.id) window.google.accounts.id.prompt(); }; initGoogleSignInButton();  // FIRESTORE REAL-TIME SYNC const stateRef = doc(db, "appState", "main"); onSnapshot(stateRef, async (snap) => { document.getElementById('connStatus').textContent = "● Live Synced"; document.getElementById('connStatus').className = "text-[10px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"; if (snap.exists()) { const data = snap.data(); state = { ...DEFAULT_STATE, ...data }; const savedId = localStorage.getItem('yang_session_id'); if (!currentUser && savedId) { const found = state.members.find(m => m.id === savedId); if (found) completeLogin(found); } else if (currentUser) { const updatedMe = state.members.find(m => m.id === currentUser.id); if (updatedMe) currentUser = updatedMe; refreshAllUI(); } } else { await setDoc(stateRef, DEFAULT_STATE); } }, () => { document.getElementById('connStatus').textContent = "● Offline Mode"; });  async function saveState() { await setDoc(stateRef, state, { merge: true }); refreshAllUI(); }  window.switchLoginMode = (mode) => { const aTab = document.getElementById('tabAdult'); const kTab = document.getElementById('tabKid'); if (mode === 'adult') { aTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm"; kTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500"; document.getElementById('adultLoginBox').classList.remove('hidden'); document.getElementById('kidLoginBox').classList.add('hidden'); } else { kTab.className = "py-2.5 text-xs font-bold rounded-xl bg-white text-red-600 shadow-sm"; aTab.className = "py-2.5 text-xs font-bold rounded-xl text-gray-500"; document.getElementById('kidLoginBox').classList.remove('hidden'); document.getElementById('adultLoginBox').classList.add('hidden'); } };  window.pressPin = (d) => { if (pinBuffer.length >= 4) return; pinBuffer += d; updatePinDots(); if (pinBuffer.length === 4) { const kid = state.members.find(m => m.role === 'kid' && m.pin === pinBuffer); if (kid) { document.getElementById('kidError').classList.add('hidden'); completeLogin(kid); } else { const err = document.getElementById('kidError'); err.textContent = "PIN နံပါတ် မှားယွင်းနေပါသည်"; err.classList.remove('hidden'); setTimeout(() => { pinBuffer = ''; updatePinDots(); }, 500); } } }; window.delPin = () => { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); }; window.clearPin = () => { pinBuffer = ''; updatePinDots(); }; function updatePinDots() { document.querySelectorAll('.pin-dot').forEach((dot, idx) => { dot.classList.toggle('bg-red-600', idx < pinBuffer.length); }); }  function completeLogin(member) { currentUser = member; localStorage.setItem('yang_session_id', member.id); pinBuffer = ''; updatePinDots(); document.getElementById('loginView').classList.add('hidden'); document.getElementById('mainShell').classList.remove('hidden');  const isKid = member.role === 'kid'; document.getElementById('card-list').classList.toggle('hidden', isKid); document.getElementById('card-vault').classList.toggle('hidden', isKid); document.getElementById('nav-list').classList.toggle('hidden', isKid); document.getElementById('nav-vault').classList.toggle('hidden', isKid); document.getElementById('editFamNameBtn').classList.toggle('hidden', isKid); document.getElementById('adminSettingsBtn').classList.toggle('hidden', isKid); document.getElementById('addEventBtn').classList.toggle('hidden', isKid); document.getElementById('kidCalNotice').classList.toggle('hidden', !isKid);  refreshAllUI(); subscribeChatAndLocations(); navigate('home'); }  window.logoutUser = async () => { currentUser = null; localStorage.removeItem('yang_session_id'); if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect(); await signOut(auth).catch(() => {}); document.getElementById('mainShell').classList.add('hidden'); document.getElementById('loginView').classList.remove('hidden'); };  // PUSH NOTIFICATIONS (FCM + APPS SCRIPT BRIDGE) window.enablePushNotifications = async () => { if (!('Notification' in window)) { showPushBanner('Browser Notice', 'Safari မှ Add to Home Screen လုပ်ပြီး ဖွင့်ပါ'); return; } const perm = await Notification.requestPermission(); if (perm === 'granted' && messaging) { try { const reg = await navigator.serviceWorker.register('./firebase-messaging-sw.js'); const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg }); if (token && currentUser) { await setDoc(doc(db, "fcmTokens", currentUser.id), { memberId: currentUser.id, name: currentUser.nick, token: token, updatedAt: serverTimestamp() }); document.getElementById('notiDot').classList.replace('bg-red-600', 'bg-emerald-500'); showPushBanner('Push Notifications Enabled', `${currentUser.nick} ၏ ဖုန်းတွင် Noti Banner ဖွင့်ပြီးပါပြီ`);
           }
         } catch (e) {
           showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
@@ -895,7 +767,7 @@
       if (!currentUser) return;
       const famObj = state.families[currentUser.fam] || { name: currentUser.fam };
       document.getElementById('headerFamilyName').textContent = famObj.name;
-      document.getElementById('headerUserRole').textContent = `${currentUser.fam} • ${currentUser.nick}`;
+      document.getElementById('headerUserRole').textContent = `${currentUser.fam} •${currentUser.nick}`;
 
       const avBtn = document.getElementById('headerAvatarBtn');
       if (currentUser.avatar) {
@@ -934,11 +806,7 @@
       const item = covers[coverIndex];
       const box = document.getElementById('coverSlideImg');
       if (item.img) {
-        box.style.backgroundImage = `linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.1)), url('${item.img}')`;
-      } else {
-        box.style.backgroundImage = `linear-gradient(135deg, #DC2626, #991B1B)`;
-      }
-      document.getElementById('coverCounter').textContent = `${coverIndex + 1} / 6`;
+        box.style.backgroundImage = `linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.1)), url('${item.img}')`; } else { box.style.backgroundImage = `linear-gradient(135deg, #DC2626, #991B1B)`; } document.getElementById('coverCounter').textContent = `${coverIndex + 1} / 6`;
       document.getElementById('coverCaption').textContent = item.caption || '楊家 Family';
       document.getElementById('coverDots').innerHTML = covers.map((_, i) =>
         `<span class="h-1.5 rounded-full transition-all ${i === coverIndex ? 'w-5 bg-red-600' : 'w-1.5 bg-gray-300'}"></span>`
@@ -966,8 +834,7 @@
       `).join('');
 
       openModal('Cover Photos (Max 6)', `
-        <div class="space-y-2.5">${rows}</div>
-        ${state.covers.length < 6 ? `
+        <div class="space-y-2.5">${rows}</div>${state.covers.length < 6 ? `
           <label class="mt-3 w-full py-3 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center gap-2 cursor-pointer">
             + Add Cover Photo (${state.covers.length}/6)
             <input type="file" accept="image/*" class="hidden" onchange="addNewCoverPhoto(event)" />
@@ -993,7 +860,7 @@
       openCoverManager();
     };
 
-    // TOP RED NEWS TICKER (CONCISE TEXT ONLY + 3-DAY BIRTHDAY/ANNI FOR FAMILY CODE)
+    // TOP RED NEWS TICKER
     function renderNewsTicker() {
       const items = [];
       const today = new Date();
@@ -1009,7 +876,7 @@
             items.push(`🎂 ${ev.title} (${diff === 0 ? 'Today!' : diff + ' ရက်အလို'})`);
           }
         } else if (ev.type === 'task' && ev.assignee) {
-          items.push(`✅ ${ev.title} — ${ev.assignee} တာဝန်ယူထားသည်`);
+          items.push(`✅ ${ev.title} —${ev.assignee} တာဝန်ယူထားသည်`);
         } else if (ev.type === 'event') {
           items.push(`📅 ${ev.title} (${ev.date})`);
         }
@@ -1019,7 +886,7 @@
       document.getElementById('newsTickerText').textContent = items.join("   •   ") + "   •   ";
     }
 
-    // LIST PAGE (CLEAN ACCORDION CARDS + 7-MONTH PASSPORT RULE)
+    // LIST PAGE (ACCORDION CARDS + 7-MONTH PASSPORT RULE)
     window.toggleAcc = (id) => document.getElementById(id).classList.toggle('open');
 
     function daysUntil(dateStr) {
@@ -1030,7 +897,6 @@
     }
 
     function renderListPage() {
-      // 1. Appliances
       const appItems = [];
       state.appliances.forEach((a, idx) => {
         const d = daysUntil(a.nextMaint);
@@ -1042,7 +908,7 @@
         <div class="bg-white border ${a.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
           <div>
             <p class="text-xs font-extrabold text-gray-900">${a.name}</p>
-            <p class="text-[11px] ${a.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Next Maintenance: ${a.nextMaint || 'Not set'} (${a.days < 9000 ? a.days + ' days' : '-'})</p>
+            <p class="text-[11px] ${a.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Next Maintenance: ${a.nextMaint \vert{}\vert{} 'Not set'} (${a.days < 9000 ? a.days + ' days' : '-'})</p>
           </div>
           <div class="flex gap-1.5 shrink-0">
             <button onclick="editListDate('app', ${a.idx})" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold">Edit</button>
@@ -1051,7 +917,6 @@
         </div>
       `).join('') || '<p class="text-xs text-gray-400 text-center py-2">No appliances</p>';
 
-      // 2. Vehicles
       const vehDocs = [];
       state.vehicles.forEach((v, vIdx) => {
         (v.docs || []).forEach((docItem, dIdx) => {
@@ -1064,17 +929,16 @@
       document.getElementById('list-veh-items').innerHTML = vehDocs.map(vd => `
         <div class="bg-white border ${vd.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
           <div>
-            <p class="text-xs font-extrabold text-gray-900">${vd.vName} • ${vd.name}</p>
+            <p class="text-xs font-extrabold text-gray-900">${vd.vName} •${vd.name}</p>
             <p class="text-[11px] ${vd.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Due: ${vd.due} (${vd.days} days left)</p>
           </div>
           <div class="flex gap-1.5 shrink-0">
-            <button onclick="editListDate('veh', ${vd.vIdx}, ${vd.dIdx})" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold">Edit</button>
-            <button onclick="markListDone('veh', ${vd.vIdx}, ${vd.dIdx})" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold">✓ Done</button>
+            <button onclick="editListDate('veh', ${vd.vIdx},${vd.dIdx})" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold">Edit</button>
+            <button onclick="markListDone('veh', ${vd.vIdx},${vd.dIdx})" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold">✓ Done</button>
           </div>
         </div>
       `).join('') || '<p class="text-xs text-gray-400 text-center py-2">No vehicle docs</p>';
 
-      // 3. Personal Docs (Own Family Priority 1, Grandparents FAM-01 Priority 2, 7-month Passport Rule)
       const orderedMembers = [...state.members].sort((a, b) => {
         const score = (m) => m.fam === currentUser.fam ? 1 : (m.fam === 'FAM-01' ? 2 : 3);
         return score(a) - score(b);
@@ -1085,7 +949,7 @@
         if (m.passportExp) {
           const days = daysUntil(m.passportExp);
           const months = +(days / 30).toFixed(1);
-          const warn7 = days <= 215; // <= 7 months
+          const warn7 = days <= 215;
           docRows.push({
             mId: m.id, kind: 'passport', label: `${m.nick} (${m.fam}) • Passport`,
             date: m.passportExp, urgent: warn7,
@@ -1109,7 +973,7 @@
         <div class="bg-white border ${r.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
           <div>
             <p class="text-xs font-extrabold text-gray-900">${r.label}</p>
-            <p class="text-[11px] ${r.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">${r.date} • ${r.note}</p>
+            <p class="text-[11px] ${r.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">${r.date} •${r.note}</p>
           </div>
           <button onclick="editMemberDocDate('${r.mId}', '${r.kind}', '${r.date}')" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold shrink-0">Edit</button>
         </div>
@@ -1122,7 +986,7 @@
       const cur = type === 'app' ? state.appliances[i1].nextMaint : state.vehicles[i1].docs[i2].due;
       openModal('Update Due Date', `
         <input id="inpNewDue" type="date" value="${cur}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
-        <button onclick="saveListDate('${type}', ${i1}, ${i2 ?? 0})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Date</button>
+        <button onclick="saveListDate('${type}', ${i1},${i2 ?? 0})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Date</button>
       `);
     };
     window.saveListDate = async (type, i1, i2) => {
@@ -1164,7 +1028,7 @@
       closeModal();
     };
 
-    // CALENDAR & EVENTS (COLORFUL ROW-BY-ROW + CLAIMABLE TASKS)
+    // CALENDAR & EVENTS
     function renderCalendarPage() {
       document.getElementById('homeCalBadge').textContent = state.events.length;
       const isKid = currentUser.role === 'kid';
@@ -1174,709 +1038,7 @@
           <div class="rounded-2xl p-3.5 text-white shadow-sm flex items-center justify-between gap-2" style="background-color: ${ev.color || '#DC2626'}">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase opacity-90">
-                <span>${icon} ${ev.type}</span>
-                <span>• ${ev.date}</span>
-                ${ev.fam && ev.fam !== 'ALL' ? `<span>• ${ev.fam}</span>` : ''}
+                <span>${icon}${ev.type}</span>
+                <span>• ${ev.date}</span>${ev.fam && ev.fam !== 'ALL' ? `<span>• ${ev.fam}</span>` : ''}
               </div>
-              <p class="text-sm font-extrabold mt-0.5 truncate">${ev.title}</p>
-              ${ev.assignee ? `<p class="text-[11px] font-bold mt-1 bg-black/20 inline-block px-2 py-0.5 rounded-full">✓ ${ev.assignee}</p>` : ''}
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              ${ev.type === 'task' ? `
-                <button onclick="claimTask(${idx})" class="px-2.5 py-1.5 rounded-xl bg-white text-gray-900 text-[11px] font-extrabold shadow-xs">
-                  ${ev.assignee === currentUser.nick ? 'Undo' : '✓ ငါလုပ်မယ်'}
-                </button>
-              ` : ''}
-              ${!isKid ? `<button onclick="deleteEvent(${idx})" class="w-7 h-7 rounded-full bg-black/20 text-white text-xs font-bold">✕</button>` : ''}
-            </div>
-          </div>
-        `;
-      }).join('') || '<p class="text-xs text-gray-400 text-center py-6">No events yet. Tap + Add to add Birthdays or Events.</p>';
-    }
-
-    window.claimTask = async (idx) => {
-      const ev = state.events[idx];
-      if (ev.assignee === currentUser.nick) {
-        ev.assignee = '';
-      } else {
-        ev.assignee = currentUser.nick;
-        broadcastFamilyPush('Task Claimed', `${ev.title} ကို ${currentUser.nick} မှ တာဝန်ယူလိုက်ပါပြီ`);
-      }
-      await saveState();
-    };
-
-    window.deleteEvent = async (idx) => {
-      state.events.splice(idx, 1);
-      await saveState();
-    };
-
-    window.openEventModal = () => {
-      const colors = ['#DC2626', '#2563EB', '#059669', '#D97706', '#7C3AED', '#DB2777'];
-      openModal('Add Birthday / Event / Task', `
-        <select id="evType" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
-          <option value="birthday">🎂 Birthday (မွေးနေ့)</option>
-          <option value="anniversary">💍 Wedding Anniversary</option>
-          <option value="event">📅 Family Event</option>
-          <option value="task">✅ Family Task (ကြိုပို့/တာဝန်)</option>
-        </select>
-        <input id="evTitle" type="text" placeholder="ဥပမာ - Rex's Birthday" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-        <input id="evDate" type="date" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-        <select id="evFam" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
-          <option value="ALL">All Families (မိသားစုအားလုံး)</option>
-          <option value="FAM-01">FAM-01 (Grandparents)</option>
-          <option value="FAM-02">FAM-02 (Eddie & Sandar)</option>
-          <option value="FAM-03">FAM-03 (Chris & Kate)</option>
-          <option value="FAM-04">FAM-04 (Rex & Mwee)</option>
-        </select>
-        <div>
-          <p class="text-[11px] font-bold text-gray-500 mb-1.5">Row Color:</p>
-          <div class="flex gap-2">
-            ${colors.map((c, i) => `<button type="button" onclick="document.getElementById('evColor').value='${c}'" class="w-7 h-7 rounded-full border-2 border-white shadow" style="background:${c}"></button>`).join('')}
-          </div>
-          <input id="evColor" type="hidden" value="#DC2626" />
-        </div>
-        <button onclick="saveNewEvent()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save to Calendar</button>
-      `);
-    };
-
-    window.saveNewEvent = async () => {
-      const title = document.getElementById('evTitle').value.trim();
-      const date = document.getElementById('evDate').value;
-      if (!title || !date) return;
-      state.events.push({
-        id: 'e' + Date.now(),
-        type: document.getElementById('evType').value,
-        title,
-        date,
-        fam: document.getElementById('evFam').value,
-        color: document.getElementById('evColor').value,
-        assignee: ''
-      });
-      await saveState();
-      closeModal();
-    };
-
-    // FAMILY CHAT (REAL-TIME FIRESTORE: TEXT, PHOTO, VOICE MESSAGE)
-    let chatUnsub = null;
-    let locUnsub = null;
-
-    function subscribeChatAndLocations() {
-      if (!chatUnsub) {
-        const q = query(collection(db, "messages"), orderBy("ts", "asc"), limit(60));
-        chatUnsub = onSnapshot(q, (snap) => {
-          const box = document.getElementById('chatMessages');
-          box.innerHTML = '';
-          snap.forEach(d => {
-            const m = d.data();
-            const isMe = m.senderId === currentUser.id;
-            const senderObj = state.members.find(x => x.id === m.senderId);
-            const avHtml = senderObj?.avatar
-              ? `<img src="${senderObj.avatar}" class="w-7 h-7 rounded-full object-cover shrink-0" />`
-              : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${(m.senderName || 'Y')[0]}</div>`;
-
-            let contentHtml = '';
-            if (m.kind === 'photo') {
-              contentHtml = `<img src="${m.mediaUrl}" class="rounded-xl max-h-48 object-cover mt-1" />`;
-            } else if (m.kind === 'voice') {
-              contentHtml = `<audio controls src="${m.mediaUrl}" class="h-8 w-48 mt-1"></audio>`;
-            } else {
-              contentHtml = `<p class="text-xs leading-relaxed">${m.text}</p>`;
-            }
-
-            box.innerHTML += `
-              <div class="flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}">
-                ${avHtml}
-                <div class="max-w-[75%] rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
-                  ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${m.senderName}</p>` : ''}
-                  ${contentHtml}
-                </div>
-              </div>
-            `;
-          });
-          box.scrollTop = box.scrollHeight;
-        });
-      }
-
-      if (!locUnsub) {
-        locUnsub = onSnapshot(collection(db, "locations"), (snap) => {
-          liveLocations = {};
-          const now = Date.now();
-          snap.forEach(d => {
-            const data = d.data();
-            if (data.active && data.expiresAt > now) {
-              liveLocations[d.id] = data;
-            }
-          });
-          document.getElementById('homeLocBadge').textContent = `${Object.keys(liveLocations).length} Live`;
-          renderActiveSharers();
-          if (mapInstance) updateMapPins();
-        });
-      }
-    }
-
-    window.sendChatText = async () => {
-      const inp = document.getElementById('chatInput');
-      const text = inp.value.trim();
-      if (!text) return;
-      inp.value = '';
-      await addDoc(collection(db, "messages"), {
-        senderId: currentUser.id,
-        senderName: currentUser.nick,
-        kind: 'text',
-        text,
-        ts: Date.now()
-      });
-      broadcastFamilyPush(`💬 ${currentUser.nick}`, text);
-    };
-
-    window.sendChatPhoto = async (e) => {
-      const file = e.target.files[0]; if (!file) return;
-      const url = await uploadFileOrCompress(file, 'Chat');
-      await addDoc(collection(db, "messages"), {
-        senderId: currentUser.id,
-        senderName: currentUser.nick,
-        kind: 'photo',
-        mediaUrl: url,
-        ts: Date.now()
-      });
-      broadcastFamilyPush(`📷 ${currentUser.nick}`, 'Sent a photo in Family Chat');
-    };
-
-    window.toggleVoiceRec = async () => {
-      if (mediaRecorder && mediaRecorder.state === 'recording') {
-        stopAndSendVoice();
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunks = [];
-        mediaRecorder = new MediaRecorder(stream);
-        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-        mediaRecorder.onstop = async () => {
-          stream.getTracks().forEach(t => t.stop());
-          if (!audioChunks.length) return;
-          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/mp4' });
-          const reader = new FileReader();
-          reader.onloadend = async () => {
-            await addDoc(collection(db, "messages"), {
-              senderId: currentUser.id,
-              senderName: currentUser.nick,
-              kind: 'voice',
-              mediaUrl: reader.result,
-              ts: Date.now()
-            });
-            broadcastFamilyPush(`🎤 ${currentUser.nick}`, 'Sent a voice message');
-          };
-          reader.readAsDataURL(blob);
-        };
-        mediaRecorder.start();
-        recSeconds = 0;
-        document.getElementById('recordingBar').classList.remove('hidden');
-        recInterval = setInterval(() => {
-          recSeconds++;
-          document.getElementById('recTimer').textContent = `0:${recSeconds < 10 ? '0' + recSeconds : recSeconds}`;
-          if (recSeconds >= 20) stopAndSendVoice();
-        }, 1000);
-      } catch (e) {
-        showPushBanner('Microphone', 'Browser တွင် Mic Permission ခွင့်ပြုပေးပါ');
-      }
-    };
-
-    window.stopAndSendVoice = () => {
-      clearInterval(recInterval);
-      document.getElementById('recordingBar').classList.add('hidden');
-      if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
-    };
-    window.cancelVoiceRec = () => {
-      clearInterval(recInterval);
-      audioChunks = [];
-      document.getElementById('recordingBar').classList.add('hidden');
-      if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
-    };
-
-    // LIVE LOCATION SHARING (ON-DEMAND LEAFLET MAP)
-    function initOrRefreshMap() {
-      if (!mapInstance) {
-        mapInstance = L.map('liveMap').setView([16.8409, 96.1735], 12);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '© OpenStreetMap'
-        }).addTo(mapInstance);
-      }
-      mapInstance.invalidateSize();
-      updateMapPins();
-    }
-
-    function updateMapPins() {
-      Object.values(mapMarkers).forEach(m => mapInstance.removeLayer(m));
-      mapMarkers = {};
-      const entries = Object.values(liveLocations);
-      entries.forEach(loc => {
-        const marker = L.marker([loc.lat, loc.lng]).addTo(mapInstance)
-          .bindPopup(`<b>${loc.name}</b><br><a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" style="color:#DC2626;font-weight:bold;">Open in Google Maps</a>`);
-        mapMarkers[loc.memberId] = marker;
-      });
-      if (entries.length) {
-        mapInstance.setView([entries[0].lat, entries[0].lng], 13);
-      }
-    }
-
-    window.startMyLocation = (minutes) => {
-      if (!navigator.geolocation) {
-        showPushBanner('GPS Error', 'ဤဖုန်းတွင် GPS မရနိုင်ပါ');
-        return;
-      }
-      const expiresAt = Date.now() + minutes * 60000;
-      document.getElementById('stopLocBtn').classList.remove('hidden');
-      document.getElementById('myLocStatus').textContent = `● Sharing Live (${minutes} mins)`;
-      document.getElementById('myLocStatus').className = "text-[11px] text-emerald-600 font-bold";
-
-      if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
-      locWatchId = navigator.geolocation.watchPosition(async (pos) => {
-        await setDoc(doc(db, "locations", currentUser.id), {
-          memberId: currentUser.id,
-          name: currentUser.nick,
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          active: true,
-          expiresAt
-        });
-      }, () => {}, { enableHighAccuracy: true });
-
-      clearTimeout(locExpireTimer);
-      locExpireTimer = setTimeout(() => stopMyLocation(), minutes * 60000);
-      broadcastFamilyPush(`📍 ${currentUser.nick}`, `Live Location စတင်မျှဝေနေပါသည် (${minutes} mins)`);
-    };
-
-    window.stopMyLocation = async () => {
-      if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
-      clearTimeout(locExpireTimer);
-      document.getElementById('stopLocBtn').classList.add('hidden');
-      document.getElementById('myLocStatus').textContent = "လက်ရှိ ပိတ်ထားပါသည် (Private)";
-      document.getElementById('myLocStatus').className = "text-[11px] text-gray-500";
-      await setDoc(doc(db, "locations", currentUser.id), { active: false, expiresAt: 0 }, { merge: true });
-    };
-
-    function renderActiveSharers() {
-      const list = Object.values(liveLocations);
-      document.getElementById('activeSharersList').innerHTML = list.map(l => `
-        <div class="bg-white border border-emerald-200 rounded-2xl p-3 flex items-center justify-between">
-          <div>
-            <p class="text-xs font-extrabold text-gray-900">📍 ${l.name} (Sharing Live)</p>
-            <p class="text-[11px] text-gray-500">${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</p>
-          </div>
-          <a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" class="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Google Maps</a>
-        </div>
-      `).join('') || '<p class="text-xs text-gray-400 text-center py-2">လက်ရှိ Location Share ထားသူ မရှိသေးပါ</p>';
-    }
-
-    // FAMILY VAULT (TREE, HEALTH, PROPERTIES, VEHICLES, APPLIANCES)
-    window.setVaultTab = (tab) => {
-      currentVaultTab = tab;
-      document.querySelectorAll('.vtab-btn').forEach(b => {
-        const active = b.dataset.vtab === tab;
-        b.classList.toggle('bg-red-600', active);
-        b.classList.toggle('text-white', active);
-        b.classList.toggle('bg-gray-100', !active);
-        b.classList.toggle('text-gray-700', !active);
-      });
-      renderVaultTab();
-    };
-
-    window.renderVaultTab = () => {
-      const q = (document.getElementById('vaultSearch').value || '').trim().toLowerCase();
-      const box = document.getElementById('vaultContent');
-
-      if (currentVaultTab === 'tree') {
-        const filtered = state.members.filter(m =>
-          !q || m.name.toLowerCase().includes(q) || m.nick.toLowerCase().includes(q) || m.fam.toLowerCase().includes(q)
-        );
-        box.innerHTML = filtered.map(m => `
-          <div class="bg-white border border-gray-200 rounded-3xl p-3.5 flex items-center justify-between shadow-2xs">
-            <div class="flex items-center gap-3 min-w-0">
-              <button onclick="triggerAvatarUpload('${m.id}')" class="w-11 h-11 rounded-full bg-red-100 text-red-700 font-extrabold flex items-center justify-center overflow-hidden shrink-0 border border-red-200">
-                ${m.avatar ? `<img src="${m.avatar}" class="w-full h-full object-cover" />` : m.nick[0]}
-              </button>
-              <div class="min-w-0">
-                <p class="text-xs font-extrabold text-gray-900 truncate">${m.name} <span class="text-red-600">(@${m.nick})</span></p>
-                <p class="text-[11px] text-gray-500">${m.fam} • ${m.role === 'kid' ? 'Kid (PIN)' : (m.email || 'Email not set')}</p>
-              </div>
-            </div>
-            <button onclick="openMemberDocsModal('${m.id}')" class="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 font-bold text-[11px] shrink-0">Docs (${(m.docs || []).length})</button>
-          </div>
-        `).join('');
-      } else if (currentVaultTab === 'health') {
-        const myFam = state.members.filter(m => m.fam === currentUser.fam);
-        const others = state.members.filter(m => m.fam !== currentUser.fam);
-        box.innerHTML = `
-          <div class="bg-red-50 border border-red-200 rounded-2xl p-3">
-            <p class="text-xs font-extrabold text-red-700 mb-2">🩺 My Family Health (${currentUser.fam} — Editable)</p>
-            <div class="space-y-2">
-              ${myFam.map(m => `
-                <div class="bg-white rounded-2xl p-3 border border-red-100">
-                  <div class="flex justify-between items-center">
-                    <p class="text-xs font-extrabold text-gray-900">${m.name} (@${m.nick})</p>
-                    <button onclick="openEditHealthModal('${m.id}')" class="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold">Edit Health</button>
-                  </div>
-                  <p class="text-[11px] text-gray-600 mt-1">Blood: <b>${m.blood || '-'}</b> • Allergy: <b>${m.allergy || 'None'}</b></p>
-                  ${m.insurance ? `<p class="text-[11px] text-emerald-700 font-semibold">Insurance: ${m.insurance}</p>` : ''}
-                  <p class="text-[10px] text-gray-400 mt-1">Medical Checkups: ${(m.checkups || []).length} records</p>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-          <p class="text-xs font-extrabold text-gray-700 pt-1">Other Family Members (View Only)</p>
-          ${others.map(m => `
-            <div class="bg-white border border-gray-200 rounded-2xl p-3">
-              <p class="text-xs font-bold text-gray-900">${m.name} (@${m.nick}) <span class="text-gray-400">• ${m.fam}</span></p>
-              <p class="text-[11px] text-gray-600 mt-0.5">Blood: <b>${m.blood || '-'}</b> • Allergy: <b>${m.allergy || 'None'}</b></p>
-            </div>
-          `).join('')}
-        `;
-      } else if (currentVaultTab === 'properties') {
-        box.innerHTML = `
-          <button onclick="openAddPropertyModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Property / Land Grant</button>
-          ${state.properties.map((p, idx) => `
-            <div class="bg-white border border-gray-200 rounded-3xl p-3.5 space-y-2">
-              <div class="flex justify-between items-start">
-                <div>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600">${p.township}</span>
-                  <h4 class="text-xs font-extrabold text-gray-900 mt-1">${p.title}</h4>
-                </div>
-                <button onclick="deleteProperty(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold">Delete</button>
-              </div>
-              <div class="space-y-1">
-                ${(p.docs || []).map(d => `<a href="${d.url}" target="_blank" class="block text-[11px] text-blue-600 underline truncate">📄 ${d.name}</a>`).join('')}
-              </div>
-              <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-gray-800 text-[11px] font-bold cursor-pointer">
-                + Upload Grant / Scan to Drive
-                <input type="file" class="hidden" onchange="uploadPropertyDoc(event, ${idx})" />
-              </label>
-            </div>
-          `).join('')}
-        `;
-      } else if (currentVaultTab === 'vehicles') {
-        box.innerHTML = `
-          <button onclick="openAddVehicleModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Vehicle</button>
-          ${state.vehicles.map((v, idx) => {
-            const totalCost = (v.logs || []).reduce((s, l) => s + Number(l.cost || 0), 0);
-            return `
-              <div class="bg-white border border-gray-200 rounded-3xl p-3.5 space-y-2">
-                <div class="flex justify-between items-start">
-                  <div>
-                    <h4 class="text-xs font-extrabold text-gray-900">${v.name} (${v.plate})</h4>
-                    <p class="text-[11px] text-gray-500">Total Maintenance: <b>${totalCost.toLocaleString()} Ks</b></p>
-                  </div>
-                  <button onclick="deleteVehicle(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold">Delete</button>
-                </div>
-                <div class="space-y-1">
-                  ${(v.docs || []).map(d => `<div class="text-[11px] text-gray-700 flex justify-between"><span>📄 ${d.name}</span><span class="font-bold text-red-600">${d.due}</span></div>`).join('')}
-                </div>
-                <div class="flex gap-2 pt-1">
-                  <button onclick="openAddVehLog(${idx})" class="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 text-[11px] font-bold">+ Service Log</button>
-                  <button onclick="openAddVehDoc(${idx})" class="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-800 text-[11px] font-bold">+ Add Doc</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        `;
-      } else if (currentVaultTab === 'appliances') {
-        box.innerHTML = `
-          <button onclick="openAddApplianceModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Home Appliance</button>
-          ${state.appliances.map((a, idx) => {
-            const totalRep = (a.repairs || []).reduce((s, r) => s + Number(r.cost || 0), 0);
-            const totalDays = Math.max(1, (new Date(a.warrantyEnd) - new Date(a.buyDate)) / 86400000);
-            const leftDays = Math.max(0, daysUntil(a.warrantyEnd));
-            const pct = Math.min(100, Math.round((leftDays / totalDays) * 100));
-            const barColor = pct > 30 ? 'bg-emerald-500' : (pct > 10 ? 'bg-amber-500' : 'bg-red-600');
-            return `
-              <div class="bg-white border border-gray-200 rounded-3xl p-3.5 space-y-2">
-                <div class="flex justify-between items-start">
-                  <div>
-                    <h4 class="text-xs font-extrabold text-gray-900">${a.name}</h4>
-                    <p class="text-[11px] text-gray-500">Warranty Ends: ${a.warrantyEnd} • Repair Total: <b>${totalRep.toLocaleString()} Ks</b></p>
-                  </div>
-                  <button onclick="deleteAppliance(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold">Delete</button>
-                </div>
-                <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <div class="h-full ${barColor}" style="width:${pct}%"></div>
-                </div>
-                <div class="flex items-center justify-between pt-1">
-                  <span class="text-[11px] font-semibold text-gray-600">Maintenance: ${a.nextMaint || '-'}</span>
-                  <button onclick="openAddRepairModal(${idx})" class="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 text-[11px] font-bold">+ Repair Cost</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        `;
-      }
-    };
-
-    // VAULT CRUD MODALS
-    window.openMemberDocsModal = (mId) => {
-      const m = state.members.find(x => x.id === mId);
-      openModal(`${m.nick} — Personal Vault`, `
-        <div class="space-y-2">
-          ${(m.docs || []).map((d, idx) => `
-            <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-xl">
-              <a href="${d.url}" target="_blank" class="text-xs font-bold text-blue-600 underline truncate">📄 ${d.category}: ${d.name}</a>
-              <button onclick="deleteMemberDoc('${mId}', ${idx})" class="text-red-600 font-bold text-xs">✕</button>
-            </div>
-          `).join('') || '<p class="text-gray-400 text-center py-2">No scanned files yet</p>'}
-        </div>
-        <div class="border-t border-gray-100 pt-3 space-y-2">
-          <select id="memDocCat" class="w-full border border-gray-300 rounded-xl p-2 text-xs font-bold">
-            <option value="NRC (မှတ်ပုံတင်)">NRC (မှတ်ပုံတင်)</option>
-            <option value="Household List (သန်းခေါင်စာရင်း)">Household List (သန်းခေါင်စာရင်း)</option>
-            <option value="Passport">Passport</option>
-            <option value="Driving License">Driving License</option>
-            <option value="Marriage Certificate">Marriage Certificate</option>
-            <option value="Birth Certificate">Birth Certificate</option>
-            <option value="Medical Checkup">Medical Checkup</option>
-          </select>
-          <label class="w-full py-3 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center cursor-pointer">
-            + Upload Scan to Google Drive
-            <input type="file" class="hidden" onchange="uploadMemberDoc(event, '${mId}')" />
-          </label>
-        </div>
-      `);
-    };
-
-    window.uploadMemberDoc = async (e, mId) => {
-      const file = e.target.files[0]; if (!file) return;
-      const cat = document.getElementById('memDocCat').value;
-      const url = await uploadFileOrCompress(file, 'Personal');
-      const m = state.members.find(x => x.id === mId);
-      m.docs = m.docs || [];
-      m.docs.push({ category: cat, name: file.name, url });
-      await saveState();
-      openMemberDocsModal(mId);
-    };
-    window.deleteMemberDoc = async (mId, idx) => {
-      const m = state.members.find(x => x.id === mId);
-      m.docs.splice(idx, 1);
-      await saveState();
-      openMemberDocsModal(mId);
-    };
-
-    window.openEditHealthModal = (mId) => {
-      const m = state.members.find(x => x.id === mId);
-      openModal(`Edit Health — ${m.nick}`, `
-        <input id="hBlood" type="text" value="${m.blood || ''}" placeholder="Blood Type (e.g. O+)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="hAllergy" type="text" value="${m.allergy || ''}" placeholder="Allergies (မတည့်သောဆေး)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="hIns" type="text" value="${m.insurance || ''}" placeholder="Health Insurance (ရှိလျှင်ထည့်ပါ)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveHealth('${mId}')" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Health Info</button>
-      `);
-    };
-    window.saveHealth = async (mId) => {
-      const m = state.members.find(x => x.id === mId);
-      m.blood = document.getElementById('hBlood').value.trim();
-      m.allergy = document.getElementById('hAllergy').value.trim();
-      m.insurance = document.getElementById('hIns').value.trim();
-      await saveState();
-      closeModal();
-    };
-
-    window.openAddPropertyModal = () => {
-      openModal('Add Property / Grant', `
-        <input id="pTown" type="text" placeholder="မြို့နယ် (ဥပမာ - Bahan / Pyin Oo Lwin)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="pTitle" type="text" placeholder="ဂရံ / စာချုပ် အမည်" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveProperty()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Property</button>
-      `);
-    };
-    window.saveProperty = async () => {
-      const township = document.getElementById('pTown').value.trim();
-      const title = document.getElementById('pTitle').value.trim();
-      if (township && title) {
-        state.properties.push({ id: 'p' + Date.now(), township, title, docs: [] });
-        await saveState();
-      }
-      closeModal();
-    };
-    window.deleteProperty = async (idx) => { state.properties.splice(idx, 1); await saveState(); };
-    window.uploadPropertyDoc = async (e, idx) => {
-      const file = e.target.files[0]; if (!file) return;
-      const url = await uploadFileOrCompress(file, 'Properties');
-      state.properties[idx].docs = state.properties[idx].docs || [];
-      state.properties[idx].docs.push({ name: file.name, url });
-      await saveState();
-    };
-
-    window.openAddVehicleModal = () => {
-      openModal('Add Vehicle', `
-        <input id="vName" type="text" placeholder="Car Model (e.g. GAC Aion V)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="vPlate" type="text" placeholder="License Plate" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveVehicle()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Vehicle</button>
-      `);
-    };
-    window.saveVehicle = async () => {
-      const name = document.getElementById('vName').value.trim();
-      if (name) {
-        state.vehicles.push({ id: 'v' + Date.now(), name, plate: document.getElementById('vPlate').value.trim(), docs: [], logs: [] });
-        await saveState();
-      }
-      closeModal();
-    };
-    window.deleteVehicle = async (idx) => { state.vehicles.splice(idx, 1); await saveState(); };
-    window.openAddVehLog = (idx) => {
-      openModal('Add Maintenance Log', `
-        <input id="vlNote" type="text" placeholder="Service Details" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="vlCost" type="number" placeholder="Cost (Ks)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveVehLog(${idx})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Log</button>
-      `);
-    };
-    window.saveVehLog = async (idx) => {
-      state.vehicles[idx].logs.push({ date: new Date().toISOString().split('T')[0], note: document.getElementById('vlNote').value, cost: Number(document.getElementById('vlCost').value || 0) });
-      await saveState(); closeModal();
-    };
-    window.openAddVehDoc = (idx) => {
-      openModal('Add Vehicle Document', `
-        <input id="vdName" type="text" placeholder="Doc Name (e.g. Wheel Tax / Insurance)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="vdDue" type="date" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveVehDoc(${idx})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Document</button>
-      `);
-    };
-    window.saveVehDoc = async (idx) => {
-      state.vehicles[idx].docs.push({ id: 'vd' + Date.now(), name: document.getElementById('vdName').value, due: document.getElementById('vdDue').value, url: '' });
-      await saveState(); closeModal();
-    };
-
-    window.openAddApplianceModal = () => {
-      openModal('Add Home Appliance', `
-        <input id="aName" type="text" placeholder="Appliance Name (e.g. Bedroom Air-Con)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <label class="block text-[11px] font-bold text-gray-500">Purchase Date</label>
-        <input id="aBuy" type="date" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <label class="block text-[11px] font-bold text-gray-500">Warranty Expiry</label>
-        <input id="aWar" type="date" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <label class="block text-[11px] font-bold text-gray-500">Next Maintenance Date</label>
-        <input id="aMaint" type="date" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveAppliance()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Appliance</button>
-      `);
-    };
-    window.saveAppliance = async () => {
-      const name = document.getElementById('aName').value.trim();
-      if (name) {
-        state.appliances.push({
-          id: 'a' + Date.now(), name,
-          buyDate: document.getElementById('aBuy').value || '2026-01-01',
-          warrantyEnd: document.getElementById('aWar').value || '2028-01-01',
-          nextMaint: document.getElementById('aMaint').value || '',
-          alarmOn: true, repairs: []
-        });
-        await saveState();
-      }
-      closeModal();
-    };
-    window.deleteAppliance = async (idx) => { state.appliances.splice(idx, 1); await saveState(); };
-    window.openAddRepairModal = (idx) => {
-      openModal('Add Repair Cost', `
-        <input id="rNote" type="text" placeholder="Repair Description" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <input id="rCost" type="number" placeholder="Cost (Ks)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-        <button onclick="saveRepair(${idx})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Add Cost</button>
-      `);
-    };
-    window.saveRepair = async (idx) => {
-      state.appliances[idx].repairs.push({ date: new Date().toISOString().split('T')[0], note: document.getElementById('rNote').value, cost: Number(document.getElementById('rCost').value || 0) });
-      await saveState(); closeModal();
-    };
-
-    // ADMIN SETTINGS (ADD GRANDPARENTS EMAILS & GOOGLE APPS SCRIPT URL)
-    window.openAdminSettings = () => {
-      const adultRows = state.members.filter(m => m.role === 'adult').map(m => `
-        <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
-          <p class="font-bold text-gray-900">${m.name} (@${m.nick}) — ${m.fam}</p>
-          <input type="email" value="${m.email || ''}" onchange="updateMemberEmail('${m.id}', this.value)" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="mt-1 w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs" />
-        </div>
-      `).join('');
-
-      openModal('⚙️ Family Admin Settings', `
-        <div class="space-y-2">
-          <p class="font-extrabold text-red-600">1. Google Apps Script URL (Drive & Push Noti)</p>
-          <input id="inpScriptUrl" type="url" value="${state.appsScriptUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs" />
-          <button onclick="saveScriptUrl()" class="w-full py-2 rounded-xl bg-gray-900 text-white font-bold">Save Apps Script URL</button>
-        </div>
-        <div class="space-y-2 pt-3 border-t border-gray-100">
-          <p class="font-extrabold text-red-600">2. Adult Gmail Accounts (Grandparents & Family)</p>
-          ${adultRows}
-        </div>
-      `);
-    };
-    window.saveScriptUrl = async () => {
-      state.appsScriptUrl = document.getElementById('inpScriptUrl').value.trim();
-      await saveState();
-      showPushBanner('Saved', 'Google Apps Script URL သိမ်းဆည်းပြီးပါပြီ');
-    };
-    window.updateMemberEmail = async (mId, email) => {
-      const m = state.members.find(x => x.id === mId);
-      if (m) { m.email = email.trim(); await saveState(); }
-    };
-
-    // INDIVIDUAL PROFILE PHOTO UPLOAD
-    window.triggerAvatarUpload = (mId) => {
-      avatarTargetMemberId = mId;
-      document.getElementById('avatarInput').click();
-    };
-    window.handleAvatarFile = async (e) => {
-      const file = e.target.files[0]; if (!file || !avatarTargetMemberId) return;
-      const url = await uploadFileOrCompress(file, 'Avatars');
-      const m = state.members.find(x => x.id === avatarTargetMemberId);
-      if (m) { m.avatar = url; await saveState(); }
-    };
-
-    // GOOGLE DRIVE UPLOAD OR IMAGE COMPRESSION FALLBACK
-    async function uploadFileOrCompress(file, folder) {
-      if (state.appsScriptUrl) {
-        try {
-          const base64 = await toBase64(file);
-          const res = await fetch(state.appsScriptUrl, {
-            method: 'POST',
-            body: JSON.stringify({ action: 'upload', folder, fileName: file.name, mimeType: file.type, base64 })
-          });
-          const data = await res.json();
-          if (data?.url) return data.url;
-        } catch (e) {}
-      }
-      if (file.type.startsWith('image/')) {
-        return await compressImage(file);
-      }
-      showPushBanner('Apps Script Needed', 'PDF/Document ဖိုင်တင်ရန် Admin Settings ထဲတွင် Google Apps Script URL အရင်ထည့်ပါ');
-      return '#';
-    }
-
-    function toBase64(file) {
-      return new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(r.result.split(',')[1]);
-        r.onerror = reject;
-        r.readAsDataURL(file);
-      });
-    }
-
-    function compressImage(file) {
-      return new Promise((resolve) => {
-        const img = new Image();
-        const url = URL.createObjectURL(file);
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const max = 720;
-          let w = img.width, h = img.height;
-          if (w > max) { h = Math.round(h * (max / w)); w = max; }
-          canvas.width = w; canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.72));
-        };
-        img.src = url;
-      });
-    }
-
-    // MODAL HELPERS
-    window.openModal = (title, html) => {
-      document.getElementById('modalTitle').textContent = title;
-      document.getElementById('modalBody').innerHTML = html;
-      document.getElementById('modalBackdrop').classList.remove('hidden');
-    };
-    window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
-
-    setLang(currentLang);
-  </script>
-</body>
-</html>
+              <p class="text-sm font-extrabold
