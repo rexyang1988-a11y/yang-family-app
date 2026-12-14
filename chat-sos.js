@@ -28,7 +28,7 @@ window.openSosModal = () => {
   window.openModal('🆘 Emergency SOS & Medical Card', `
     <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-center space-y-2.5">
       <p class="text-xs font-bold text-red-800 leading-relaxed">
-        အရေးပေါ် အခြေအနေ ကြုံတွေ့ပါက အောက်ပါခလုတ်ကို နှိပ်ပါ — သင့်လက်ရှိ GPS တည်နေရာ၊ သွေးအမျိုးအစား (<b>${me.blood || '-'}</b>) နှင့် မတည့်သည့်ဆေးစာရင်းကို မိသားစုဖုန်းအားလုံး၏ Lock Screen ဆီ ချက်ချင်းပို့ပေးပါမည်။
+        အရေးပေါ် အခြေအနေ ကြုံတွေ့ပါက အောက်ပါခလုတ်ကို နှိပ်ပါ — သင့်လက်ရှိ GPS တည်နေရာ၊ သွေးအမျိုးအစား (<b>${me.blood || '-'}</b>) နှင့် မတည့်သည့်ဆေးစာရင်းကို မိသားစုဖုန်းအားလုံး၏ Lock Screen နှင့် Chat ထဲသို့ ချက်ချင်းပို့ပေးပါမည်။
       </p>
       <button onclick="triggerEmergencySos()" class="w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-[0.98] text-white font-black text-sm shadow-lg shadow-red-200">
         🆘 SEND EMERGENCY SOS ALERT NOW
@@ -52,11 +52,19 @@ window.triggerEmergencySos = async () => {
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
       const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
-      const gpsMsg = `${baseAlert} • 📍 Location: ${mapsUrl}`;
 
       window.broadcastFamilyPush('📍 SOS GPS LOCATION', `${me.nick} တည်နေရာ: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
       if (window._fbSendChat) {
-        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'text', text: gpsMsg, ts: Date.now() });
+        await window._fbSendChat({
+          senderId: me.id,
+          senderName: me.nick,
+          kind: 'sos',
+          text: baseAlert,
+          mapsUrl,
+          lat,
+          lng,
+          ts: Date.now()
+        });
       }
       if (window._fbSaveLocation) {
         await window._fbSaveLocation(me.id, {
@@ -65,7 +73,7 @@ window.triggerEmergencySos = async () => {
       }
     }, async () => {
       if (window._fbSendChat) {
-        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'text', text: baseAlert, ts: Date.now() });
+        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'sos', text: baseAlert, ts: Date.now() });
       }
     }, { enableHighAccuracy: true, timeout: 6000 });
   }
@@ -197,6 +205,18 @@ function updatePinDots() {
   document.querySelectorAll('.pin-dot').forEach((dot, idx) => dot.classList.toggle('bg-red-600', idx < pinBuffer.length));
 }
 
+window.syncBellIndicator = () => {
+  const dot = document.getElementById('notiDot');
+  if (!dot) return;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    dot.classList.remove('bg-red-600');
+    dot.classList.add('bg-emerald-500');
+  } else {
+    dot.classList.remove('bg-emerald-500');
+    dot.classList.add('bg-red-600');
+  }
+};
+
 window.completeLogin = (member) => {
   window.currentUser = member;
   localStorage.setItem('yang_session_id', member.id);
@@ -214,6 +234,11 @@ window.completeLogin = (member) => {
   document.getElementById('adminSettingsBtn').classList.toggle('hidden', isKid);
   document.getElementById('addEventBtn').classList.toggle('hidden', isKid);
   document.getElementById('kidCalNotice').classList.toggle('hidden', !isKid);
+
+  window.syncBellIndicator();
+  if ('Notification' in window && Notification.permission === 'granted' && window._fbEnablePush) {
+    window._fbEnablePush(true);
+  }
 
   window.refreshAllUI();
   if (window._fbSubscribeRealtime) window._fbSubscribeRealtime();
@@ -247,6 +272,8 @@ window.navigate = (page) => {
 window.refreshAllUI = () => {
   if (!window.currentUser) return;
   if (window.sanitizeAppStateUrls) window.sanitizeAppStateUrls(window.appState);
+  window.syncBellIndicator();
+
   const famObj = window.appState.families[window.currentUser.fam] || { name: window.currentUser.fam };
   document.getElementById('headerFamilyName').textContent = famObj.name;
   document.getElementById('headerUserRole').textContent = `${window.currentUser.fam} • ${window.currentUser.nick}`;
@@ -284,7 +311,30 @@ window.renderCoverCarousel = () => {
   box.classList.add('relative', 'overflow-hidden');
 
   const contentRow = box.querySelector('div:last-of-type');
-  if (contentRow) contentRow.classList.add('relative', 'z-10');
+  if (contentRow) {
+    contentRow.classList.add('relative', 'z-10');
+    const editBtn = contentRow.querySelector('button[onclick="openCoverManager()"]');
+    if (editBtn) {
+      let btnGroup = document.getElementById('coverBtnGroup');
+      if (!btnGroup) {
+        btnGroup = document.createElement('div');
+        btnGroup.id = 'coverBtnGroup';
+        btnGroup.className = 'flex items-center gap-1.5 shrink-0';
+        editBtn.parentNode.insertBefore(btnGroup, editBtn);
+        btnGroup.appendChild(editBtn);
+      }
+      let quickAdj = document.getElementById('quickAdjCoverBtn');
+      if (!quickAdj) {
+        quickAdj = document.createElement('button');
+        quickAdj.id = 'quickAdjCoverBtn';
+        quickAdj.onclick = () => window.openCoverAdjuster(coverIndex);
+        quickAdj.className = 'bg-black/65 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-full shadow';
+        quickAdj.textContent = '🎯 ချိန်မည်';
+        btnGroup.insertBefore(quickAdj, editBtn);
+      }
+      quickAdj.style.display = item.img ? 'inline-block' : 'none';
+    }
+  }
 
   let bgImg = document.getElementById('coverBgImgTag');
   let bgGrad = document.getElementById('coverBgGradTag');
@@ -302,7 +352,7 @@ window.renderCoverCarousel = () => {
   }
 
   const posX = item.posX !== undefined ? Number(item.posX) : 50;
-  const posY = item.posY !== undefined ? Number(item.posY) : 20;
+  const posY = item.posY !== undefined ? Number(item.posY) : 0;
   const zoom = item.zoom !== undefined ? Number(item.zoom) : 100;
 
   if (item.img) {
@@ -311,7 +361,7 @@ window.renderCoverCarousel = () => {
     bgImg.style.objectPosition = `${posX}% ${posY}%`;
     bgImg.style.transform = `scale(${zoom / 100})`;
     bgImg.style.transformOrigin = `${posX}% ${posY}%`;
-    bgGrad.style.background = 'linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.06))';
+    bgGrad.style.background = 'linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.05))';
     box.style.backgroundImage = 'none';
   } else {
     bgImg.style.display = 'none';
@@ -334,7 +384,7 @@ window.nextCover = () => { coverIndex = (coverIndex + 1) % window.appState.cover
 window.openCoverManager = () => {
   const rows = window.appState.covers.map((c, idx) => {
     const posX = c.posX !== undefined ? Number(c.posX) : 50;
-    const posY = c.posY !== undefined ? Number(c.posY) : 20;
+    const posY = c.posY !== undefined ? Number(c.posY) : 0;
     return `
       <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -344,7 +394,7 @@ window.openCoverManager = () => {
           <input type="text" value="${c.caption}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full min-w-0" />
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          ${c.img ? `<button onclick="openCoverAdjuster(${idx})" class="px-2 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-extrabold text-[11px]" title="Adjust Position">🎯 ချိန်မည်</button>` : ''}
+          ${c.img ? `<button onclick="openCoverAdjuster(${idx})" class="px-2 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-extrabold text-[11px]">🎯 ချိန်မည်</button>` : ''}
           <label class="px-2 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold cursor-pointer">📷
             <input type="file" accept="image/*" class="hidden" onchange="uploadCoverSlot(event, ${idx})" />
           </label>
@@ -355,7 +405,7 @@ window.openCoverManager = () => {
   }).join('');
 
   window.openModal('Cover Photos (Max 6)', `
-    <p class="text-[11px] text-gray-500">ပုံတင်ပြီးနောက် <b>🎯 ချိန်မည်</b> ကို နှိပ်၍ ခေါင်းပိုင်းမြင်ရအောင် အပေါ်/အောက် ချိန်ညှိနိုင်ပါသည်။</p>
+    <p class="text-[11px] text-gray-500">ပုံဘေးရှိ <b>🎯 ချိန်မည်</b> ကို နှိပ်၍ ခေါင်းပိုင်းမြင်ရအောင် အပေါ်/အောက် ချိန်ညှိနိုင်ပါသည်။</p>
     <div class="space-y-2.5">${rows}</div>
     ${window.appState.covers.length < 6 ? `
       <label class="mt-3 w-full py-3 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center gap-2 cursor-pointer">
@@ -370,82 +420,50 @@ window.openCoverAdjuster = (idx) => {
   const c = window.appState.covers[idx];
   if (!c || !c.img) return;
   const posX = c.posX !== undefined ? Number(c.posX) : 50;
-  const posY = c.posY !== undefined ? Number(c.posY) : 20;
+  const posY = c.posY !== undefined ? Number(c.posY) : 0;
   const zoom = c.zoom !== undefined ? Number(c.zoom) : 100;
 
   window.openModal(`🎯 Adjust Cover Photo (${idx + 1})`, `
-    <p class="text-[11px] text-gray-600 font-medium">ပုံပေါ်တွင် လက်ဖြင့် အပေါ်/အောက် ဆွဲရွှေ့၍ ဖြစ်စေ၊ အောက်ပါ Slider များဖြင့် ဖြစ်စေ စိတ်ကြိုက်ချိန်ညှိပါ—</p>
-
-    <!-- Live Interactive Drag Preview Box -->
-    <div id="adjPreviewBox" style="touch-action: none;" class="relative w-full h-44 rounded-3xl overflow-hidden bg-red-950 border-2 border-red-300 shadow-inner cursor-grab active:cursor-grabbing select-none">
+    <div id="adjPreviewBox" style="touch-action: none;" class="relative w-full h-44 rounded-3xl overflow-hidden bg-red-950 border-2 border-red-300 shadow-inner select-none">
       <img id="adjPreviewImg" src="${c.img}" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
       <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.05));"></div>
-      <span class="absolute top-2.5 left-1/2 -translate-x-1/2 bg-black/55 text-white text-[10px] font-bold px-2.5 py-1 rounded-full pointer-events-none">✋ လက်ဖြင့် ဆွဲရွှေ့နိုင်ပါသည်</span>
-      <p class="absolute bottom-3 left-4 text-white font-bold text-sm pointer-events-none truncate max-w-[85%]">${c.caption || ''}</p>
+      <span class="absolute top-2.5 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] font-bold px-2.5 py-1 rounded-full pointer-events-none">✋ လက်ဖြင့် ဆွဲရွှေ့နိုင်ပါသည်</span>
     </div>
-
-    <!-- Quick 1-Tap Presets -->
     <div class="grid grid-cols-3 gap-2">
-      <button type="button" onclick="setCoverPreset(50, 10, 100)" class="py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-extrabold text-[11px]">⬆️ အပေါ်ပိုင်း (Heads)</button>
-      <button type="button" onclick="setCoverPreset(50, 50, 100)" class="py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-extrabold text-[11px]">⏺ အလယ် (Center)</button>
-      <button type="button" onclick="setCoverPreset(50, 88, 100)" class="py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-extrabold text-[11px]">⬇️ အောက်ပိုင်း</button>
+      <button type="button" onclick="setCoverPreset(50, 0, 100)" class="py-2 rounded-xl bg-red-50 text-red-700 font-extrabold text-[11px]">⬆️ အပေါ်ဆုံး</button>
+      <button type="button" onclick="setCoverPreset(50, 50, 100)" class="py-2 rounded-xl bg-gray-100 text-gray-800 font-extrabold text-[11px]">⏺ အလယ်</button>
+      <button type="button" onclick="setCoverPreset(50, 100, 100)" class="py-2 rounded-xl bg-gray-100 text-gray-800 font-extrabold text-[11px]">⬇️ အောက်ဆုံး</button>
     </div>
-
-    <!-- Precision Sliders -->
-    <div class="space-y-2.5 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+    <div class="space-y-2 bg-gray-50 p-3 rounded-2xl border border-gray-200">
       <div>
-        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
-          <span>↕️ အပေါ် / အောက် (Vertical)</span>
-          <span id="valPosY">${posY}%</span>
-        </div>
+        <div class="flex justify-between text-[11px] font-bold"><span>↕️ Vertical</span><span id="valPosY">${posY}%</span></div>
         <input id="adjPosY" type="range" min="0" max="100" value="${posY}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
       </div>
       <div>
-        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
-          <span>↔️ ဘယ် / ညာ (Horizontal)</span>
-          <span id="valPosX">${posX}%</span>
-        </div>
+        <div class="flex justify-between text-[11px] font-bold"><span>↔️ Horizontal</span><span id="valPosX">${posX}%</span></div>
         <input id="adjPosX" type="range" min="0" max="100" value="${posX}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
       </div>
       <div>
-        <div class="flex justify-between text-[11px] font-bold text-gray-700 mb-1">
-          <span>🔍 Zoom (အနီး / အဝေး)</span>
-          <span id="valZoom">${zoom}%</span>
-        </div>
+        <div class="flex justify-between text-[11px] font-bold"><span>🔍 Zoom</span><span id="valZoom">${zoom}%</span></div>
         <input id="adjZoom" type="range" min="100" max="160" value="${zoom}" oninput="syncCoverPreview()" class="w-full accent-red-600" />
       </div>
     </div>
-
-    <div class="grid grid-cols-2 gap-2 pt-1">
-      <button type="button" onclick="openCoverManager()" class="py-3 rounded-xl bg-gray-200 text-gray-800 font-bold">Back</button>
-      <button type="button" onclick="saveCoverAdjust(${idx})" class="py-3 rounded-xl bg-red-600 text-white font-bold shadow-md shadow-red-100">✓ Save Position</button>
-    </div>
+    <button type="button" onclick="saveCoverAdjust(${idx})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">✓ Save Position</button>
   `);
 
-  // Attach Touch/Pointer Drag Handler
   const box = document.getElementById('adjPreviewBox');
   let dragging = false, startX = 0, startY = 0, origX = posX, origY = posY;
-  box.onpointerdown = (e) => {
-    dragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    origX = Number(document.getElementById('adjPosX').value);
-    origY = Number(document.getElementById('adjPosY').value);
-    box.setPointerCapture(e.pointerId);
-  };
-  box.onpointermove = (e) => {
+  const startDrag = (cx, cy) => { dragging = true; startX = cx; startY = cy; origX = Number(document.getElementById('adjPosX').value); origY = Number(document.getElementById('adjPosY').value); };
+  const moveDrag = (cx, cy) => {
     if (!dragging) return;
     const rect = box.getBoundingClientRect();
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    const nx = Math.max(0, Math.min(100, Math.round(origX - (dx / rect.width) * 100)));
-    const ny = Math.max(0, Math.min(100, Math.round(origY - (dy / rect.height) * 100)));
-    document.getElementById('adjPosX').value = nx;
-    document.getElementById('adjPosY').value = ny;
+    document.getElementById('adjPosX').value = Math.max(0, Math.min(100, Math.round(origX - ((cx - startX) / rect.width) * 100)));
+    document.getElementById('adjPosY').value = Math.max(0, Math.min(100, Math.round(origY - ((cy - startY) / rect.height) * 100)));
     window.syncCoverPreview();
   };
-  box.onpointerup = () => { dragging = false; };
-  box.onpointercancel = () => { dragging = false; };
+  box.addEventListener('touchstart', (e) => { if (e.touches[0]) startDrag(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  box.addEventListener('touchmove', (e) => { if (dragging && e.touches[0]) { e.preventDefault(); moveDrag(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+  box.addEventListener('touchend', () => { dragging = false; });
 };
 
 window.setCoverPreset = (x, y, z) => {
@@ -454,7 +472,6 @@ window.setCoverPreset = (x, y, z) => {
   document.getElementById('adjZoom').value = z;
   window.syncCoverPreview();
 };
-
 window.syncCoverPreview = () => {
   const x = Number(document.getElementById('adjPosX').value);
   const y = Number(document.getElementById('adjPosY').value);
@@ -469,41 +486,57 @@ window.syncCoverPreview = () => {
     img.style.transformOrigin = `${x}% ${y}%`;
   }
 };
-
 window.saveCoverAdjust = async (idx) => {
   window.appState.covers[idx].posX = Number(document.getElementById('adjPosX').value);
   window.appState.covers[idx].posY = Number(document.getElementById('adjPosY').value);
   window.appState.covers[idx].zoom = Number(document.getElementById('adjZoom').value);
   coverIndex = idx;
   await window.saveState();
-  window.openCoverManager();
+  window.closeModal();
 };
-
 window.updateCoverCaption = async (idx, val) => { window.appState.covers[idx].caption = val; await window.saveState(); };
 window.deleteCoverSlot = async (idx) => { window.appState.covers.splice(idx, 1); await window.saveState(); window.openCoverManager(); };
 window.uploadCoverSlot = async (e, idx) => {
   const file = e.target.files[0]; if (!file) return;
   window.appState.covers[idx].img = await window.uploadFileOrCompress(file, 'Covers');
-  window.appState.covers[idx].posX = 50;
-  window.appState.covers[idx].posY = 20;
-  window.appState.covers[idx].zoom = 100;
-  await window.saveState();
-  window.openCoverAdjuster(idx);
+  window.appState.covers[idx].posX = 50; window.appState.covers[idx].posY = 0; window.appState.covers[idx].zoom = 100;
+  await window.saveState(); window.openCoverAdjuster(idx);
 };
 window.addNewCoverPhoto = async (e) => {
   const file = e.target.files[0]; if (!file || window.appState.covers.length >= 6) return;
   const url = await window.uploadFileOrCompress(file, 'Covers');
-  window.appState.covers.push({ img: url, caption: '楊家 Family Moment', posX: 50, posY: 20, zoom: 100 });
+  window.appState.covers.push({ img: url, caption: '楊家 Family Moment', posX: 50, posY: 0, zoom: 100 });
   const newIdx = window.appState.covers.length - 1;
-  await window.saveState();
-  window.openCoverAdjuster(newIdx);
+  await window.saveState(); window.openCoverAdjuster(newIdx);
 };
 
-// ==================== FAMILY CHAT & VOICE ====================
+// ==================== FAMILY CHAT (MINUTE-GROUPED TIMESTAMPS + CLICKABLE SOS MAPS) ====================
+function formatChatMinute(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const now = new Date();
+  const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const isToday = d.toDateString() === now.toDateString();
+  if (isToday) return timeStr;
+  return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} • ${timeStr}`;
+}
+
+function linkifyText(str = '') {
+  return str.replace(/(https?:\/\/[^\s<]+)/g, (url) =>
+    `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline font-bold break-all">${url}</a>`
+  );
+}
+
 window.renderChatMessagesList = (msgs) => {
   const box = document.getElementById('chatMessages');
   box.innerHTML = '';
+  let lastShownMinute = '';
+
   msgs.forEach(m => {
+    const minuteLabel = formatChatMinute(m.ts);
+    const showTimeHeader = minuteLabel && minuteLabel !== lastShownMinute;
+    if (showTimeHeader) lastShownMinute = minuteLabel;
+
     const isMe = m.senderId === window.currentUser?.id;
     const senderObj = window.appState.members.find(x => x.id === m.senderId);
     const avHtml = senderObj?.avatar
@@ -511,11 +544,30 @@ window.renderChatMessagesList = (msgs) => {
       : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${(m.senderName || 'Y')[0]}</div>`;
 
     let contentHtml = '';
-    if (m.kind === 'photo') contentHtml = `<img src="${m.mediaUrl}" class="rounded-xl max-h-48 object-cover mt-1" />`;
-    else if (m.kind === 'voice') contentHtml = `<audio controls src="${m.mediaUrl}" class="h-8 w-48 mt-1"></audio>`;
-    else contentHtml = `<p class="text-xs leading-relaxed break-words">${m.text}</p>`;
+    if (m.kind === 'photo') {
+      contentHtml = `<img src="${m.mediaUrl}" onclick="openFileViewer('${m.mediaUrl}', 'Chat Photo')" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />`;
+    } else if (m.kind === 'voice') {
+      contentHtml = `<audio controls src="${m.mediaUrl}" class="h-8 w-48 mt-1"></audio>`;
+    } else if (m.kind === 'sos') {
+      const mapHref = m.mapsUrl || (m.lat && m.lng ? `https://maps.google.com/?q=${m.lat},${m.lng}` : '');
+      contentHtml = `
+        <p class="text-xs font-bold leading-relaxed break-words">${linkifyText(m.text || '')}</p>
+        ${mapHref ? `
+          <a href="${mapHref}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl ${isMe ? 'bg-white text-red-600' : 'bg-red-600 text-white'} font-extrabold text-[11px] shadow-xs">
+            📍 Open Location in Google Maps
+          </a>
+        ` : ''}
+      `;
+    } else {
+      contentHtml = `<p class="text-xs leading-relaxed break-words">${linkifyText(m.text || '')}</p>`;
+    }
+
+    const timeRowHtml = showTimeHeader
+      ? `<div class="text-center my-1.5"><span class="text-[10px] text-gray-400/90 font-medium px-2 py-0.5 rounded-full bg-gray-100/80">${minuteLabel}</span></div>`
+      : '';
 
     box.innerHTML += `
+      ${timeRowHtml}
       <div class="flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}">
         ${avHtml}
         <div class="max-w-[75%] rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
@@ -708,13 +760,26 @@ window.handleAvatarFile = async (e) => {
 };
 
 window.enablePushNotifications = () => {
-  if (window._fbEnablePush) window._fbEnablePush();
+  if (window._fbEnablePush) window._fbEnablePush(false);
   else window.showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
 };
 
+// Inject Geometric "楊" Logos into UI Containers
+function renderBrandLogos() {
+  if (!window.getYangLogoSvg) return;
+  const pushLogo = document.getElementById('pushLogoBox');
+  const loginLogo = document.getElementById('loginLogoBox');
+  const headerLogo = document.getElementById('headerLogoBtn');
+  if (pushLogo) pushLogo.innerHTML = window.getYangLogoSvg('w-6 h-6');
+  if (loginLogo) loginLogo.innerHTML = window.getYangLogoSvg('w-12 h-12');
+  if (headerLogo) headerLogo.innerHTML = window.getYangLogoSvg('w-6 h-6');
+}
+
 // INSTANT SYNCHRONOUS BOOTSTRAP
+renderBrandLogos();
 initGoogleSignInButton();
 window.setLang(window.currentLang);
+window.syncBellIndicator();
 const _savedSessionId = localStorage.getItem('yang_session_id');
 if (_savedSessionId) {
   const _found = window.appState.members.find(m => m.id === _savedSessionId);
