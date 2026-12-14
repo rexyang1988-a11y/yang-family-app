@@ -114,6 +114,7 @@ window.triggerEmergencySos = async () => {
           name: me.nick,
           lat,
           lng,
+          isSos: true,
           active: true,
           expiresAt: Date.now() + 720 * 60000
         });
@@ -304,7 +305,7 @@ window.logoutUser = () => {
   document.getElementById('loginView').classList.remove('hidden');
 };
 
-// ==================== NAVIGATION & UI REFRESH (WITH VAULT SECURITY GATE) ====================
+// ==================== NAVIGATION & UI REFRESH ====================
 function _performPageSwitch(page) {
   document.querySelectorAll('.page-view').forEach(p => p.classList.add('hidden'));
   const target = document.getElementById(`page-${page}`);
@@ -320,6 +321,7 @@ function _performPageSwitch(page) {
   if (page === 'list' && typeof window.renderListPage === 'function') window.renderListPage();
   if (page === 'chat') {
     window.updateChatActionBtn();
+    window.markVisibleChatAsSeen();
     const box = document.getElementById('chatMessages');
     if (box) box.scrollTop = box.scrollHeight;
   }
@@ -586,7 +588,7 @@ window.addNewCoverPhoto = async (e) => {
   await window.saveState(); window.openCoverAdjuster(newIdx);
 };
 
-// ==================== FAMILY CHAT (TIMESTAMPS, IN-APP DELETE FOR EVERYONE, PUSH-TO-TALK) ====================
+// ==================== FAMILY CHAT (SEEN CHECKMARKS, DELETE ANY MSG, MEDIA & LINKS GALLERY) ====================
 function formatChatMinute(ts) {
   if (!ts) return '';
   const ms = typeof ts === 'number' ? ts : (ts.toMillis ? ts.toMillis() : Number(ts));
@@ -599,6 +601,14 @@ function formatChatMinute(ts) {
   return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} • ${timeStr}`;
 }
 
+function formatPhotoDateBadge(ts) {
+  if (!ts) return '';
+  const ms = typeof ts === 'number' ? ts : (ts.toMillis ? ts.toMillis() : Number(ts));
+  if (!ms || isNaN(ms)) return '';
+  const d = new Date(ms);
+  return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}`;
+}
+
 function linkifySafeText(rawText = '') {
   const safe = escChatHtml(rawText);
   return safe.replace(/(https?:\/\/[^\s<]+)/g, (url) =>
@@ -606,16 +616,91 @@ function linkifySafeText(rawText = '') {
   );
 }
 
-// Step 1: Open reliable in-app confirmation modal (works 100% on iPhone PWA)
+window.markVisibleChatAsSeen = async () => {
+  if (!window.currentUser?.id || !Array.isArray(window._lastChatList)) return;
+  const myId = window.currentUser.id;
+  const unseenIds = window._lastChatList
+    .filter(m => m.id && m.senderId !== myId && (!Array.isArray(m.seenBy) || !m.seenBy.includes(myId)))
+    .map(m => m.id);
+  if (unseenIds.length && typeof window._fbMarkChatSeen === 'function') {
+    await window._fbMarkChatSeen(unseenIds);
+  }
+};
+
+// Shared Photos Gallery (iPhone Photos App Grid Style with Dates at Bottom)
+window.openChatMediaGallery = () => {
+  const photos = (window._lastChatList || [])
+    .map((m, idx) => ({ ...m, origIdx: idx }))
+    .filter(m => m.kind === 'photo' && m.mediaUrl)
+    .reverse();
+
+  if (!photos.length) {
+    window.openModal('🖼️ Shared Photos', `<p class="text-gray-500 text-center py-6">Chat ထဲတွင် ပေးပို့ထားသော ပုံ မရှိသေးပါ</p>`);
+    return;
+  }
+
+  window.openModal(`🖼️ Shared Photos (${photos.length})`, `
+    <div class="grid grid-cols-3 gap-1.5">
+      ${photos.map(p => {
+        const imgUrl = escChatHtml(window.fixDriveUrl(p.mediaUrl));
+        const dateStr = formatPhotoDateBadge(p.ts);
+        return `
+          <div onclick="viewChatPhoto(${p.origIdx})" class="relative aspect-square rounded-xl overflow-hidden bg-gray-900 cursor-pointer group">
+            <img src="${imgUrl}" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
+            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1.5 py-1">
+              <p class="text-[9px] font-bold text-white leading-tight truncate">${escChatHtml(dateStr)}</p>
+              <p class="text-[8px] text-white/75 truncate">${escChatHtml(p.senderName || '')}</p>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `);
+};
+
+// Shared Links Drawer
+window.openChatLinksModal = () => {
+  const linkItems = [];
+  (window._lastChatList || []).slice().reverse().forEach(m => {
+    const dateStr = formatPhotoDateBadge(m.ts);
+    if (m.mapsUrl) {
+      linkItems.push({ url: m.mapsUrl, label: '📍 SOS / Google Maps Location', sender: m.senderName, date: dateStr });
+    }
+    if (m.text) {
+      const matches = m.text.match(/https?:\/\/[^\s<]+/g) || [];
+      matches.forEach(u => {
+        if (u !== m.mapsUrl) linkItems.push({ url: u, label: u, sender: m.senderName, date: dateStr });
+      });
+    }
+  });
+
+  if (!linkItems.length) {
+    window.openModal('🔗 Shared Links', `<p class="text-gray-500 text-center py-6">Chat ထဲတွင် ပေးပို့ထားသော Link မရှိသေးပါ</p>`);
+    return;
+  }
+
+  window.openModal(`🔗 Shared Links (${linkItems.length})`, `
+    <div class="space-y-2">
+      ${linkItems.map(l => `
+        <a href="${escChatHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="block bg-gray-50 hover:bg-red-50 border border-gray-200 rounded-2xl p-3 transition">
+          <p class="text-xs font-bold text-blue-600 underline break-all">${escChatHtml(l.label)}</p>
+          <p class="text-[10px] text-gray-500 mt-1">Sent by <b>${escChatHtml(l.sender || 'Member')}</b> • ${escChatHtml(l.date)}</p>
+        </a>
+      `).join('')}
+    </div>
+  `);
+};
+
+// Delete ANY message (Text, Photo, Voice, SOS) for Everyone + Google Drive
 window.deleteChatMessage = (idx) => {
   const m = window._lastChatList?.[idx];
   if (!m) return;
   if (m.senderId !== window.currentUser?.id && !window.currentUser?.isAdmin) return;
 
-  window.openModal('🗑️ အားလုံးဆီမှ ပုံဖျက်မည်', `
+  window.openModal('🗑️ အားလုံးဆီမှ ဖျက်မည်', `
     <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-center space-y-2">
-      <p class="text-xs font-extrabold text-red-800">ဤပုံ/မက်ဆေ့ချ်ကို အားလုံးဆီမှ အပြီးတိုင် ဖျက်မည်လား?</p>
-      <p class="text-[11px] text-red-600">မိသားစုဝင်အားလုံး၏ ဖုန်းနှင့် Server/Drive ထဲမှပါ Data မကျန်အောင် အပြီးတိုင် ဖျက်ပစ်ပါမည်။</p>
+      <p class="text-xs font-extrabold text-red-800">ဤမက်ဆေ့ချ်/ပုံကို အားလုံးဆီမှ အပြီးတိုင် ဖျက်မည်လား?</p>
+      <p class="text-[11px] text-red-600">မိမိ Chat Box နှင့် မိသားစုဝင်အားလုံး၏ ဖုန်း/Server ထဲမှပါ အပြီးတိုင် ပျက်သွားပါမည်။</p>
     </div>
     <div class="grid grid-cols-2 gap-2 pt-1">
       <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-800 font-bold">Cancel</button>
@@ -624,7 +709,6 @@ window.deleteChatMessage = (idx) => {
   `);
 };
 
-// Step 2: Execute permanent deletion from Google Drive & Firestore
 window.executeDeleteChatMessage = async (idx) => {
   const m = window._lastChatList?.[idx];
   window.closeModal();
@@ -646,6 +730,12 @@ window.executeDeleteChatMessage = async (idx) => {
     }
   }
 
+  // Optimistically remove from local UI immediately
+  if (Array.isArray(window._lastChatList)) {
+    window._lastChatList = window._lastChatList.filter((_, i) => i !== idx);
+    window.renderChatMessagesList(window._lastChatList);
+  }
+
   if (m.id && typeof window._fbDeleteChatMsg === 'function') {
     try {
       await window._fbDeleteChatMsg(m.id);
@@ -662,8 +752,9 @@ window.viewChatPhoto = (idx) => {
   const fixedUrl = escChatHtml(window.fixDriveUrl(m.mediaUrl));
   const dlUrl = escChatHtml(typeof window.getDriveDownloadUrl === 'function' ? window.getDriveDownloadUrl(m.mediaUrl) : fixedUrl);
   const canDelete = m.senderId === window.currentUser?.id || window.currentUser?.isAdmin;
+  const dateStr = formatPhotoDateBadge(m.ts);
 
-  window.openModal(`${m.senderName || 'Family'} — Photo`, `
+  window.openModal(`${m.senderName || 'Family'} • ${dateStr}`, `
     <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
       <img src="${fixedUrl}" referrerpolicy="no-referrer" class="max-h-[58dvh] w-auto object-contain rounded-xl" />
     </div>
@@ -687,6 +778,7 @@ window.renderChatMessagesList = (msgs) => {
     if (showTimeHeader) lastShownMinute = minuteLabel;
 
     const isMe = m.senderId === window.currentUser?.id;
+    const canDelete = isMe || window.currentUser?.isAdmin;
     const senderObj = (window.appState.members || []).find(x => x.id === m.senderId);
     const avHtml = senderObj?.avatar
       ? `<img src="${escChatHtml(window.fixDriveUrl(senderObj.avatar))}" referrerpolicy="no-referrer" onerror="this.style.display='none'" class="w-7 h-7 rounded-full object-cover shrink-0 bg-red-100" />`
@@ -695,15 +787,7 @@ window.renderChatMessagesList = (msgs) => {
     let contentHtml = '';
     if (m.kind === 'photo') {
       const imgUrl = escChatHtml(window.fixDriveUrl(m.mediaUrl || ''));
-      contentHtml = `
-        <div class="relative">
-          <img src="${imgUrl}" referrerpolicy="no-referrer" onclick="viewChatPhoto(${idx})" onload="const b=document.getElementById('chatMessages');if(b)b.scrollTop=b.scrollHeight;" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />
-          ${isMe ? `
-            <button onclick="deleteChatMessage(${idx})" class="mt-1.5 w-full py-1 rounded-lg bg-black/20 hover:bg-black/30 text-white text-[10px] font-bold flex items-center justify-center gap-1">
-              🗑️ ပုံဖျက်မည် (Delete)
-            </button>
-          ` : ''}
-        </div>`;
+      contentHtml = `<img src="${imgUrl}" referrerpolicy="no-referrer" onclick="viewChatPhoto(${idx})" onload="const b=document.getElementById('chatMessages');if(b)b.scrollTop=b.scrollHeight;" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />`;
     } else if (m.kind === 'voice') {
       contentHtml = `<audio controls src="${escChatHtml(m.mediaUrl || '')}" class="h-8 w-48 mt-1"></audio>`;
     } else if (m.kind === 'sos' || (m.text && m.text.includes('EMERGENCY SOS'))) {
@@ -724,6 +808,21 @@ window.renderChatMessagesList = (msgs) => {
       contentHtml = `<p class="text-xs leading-relaxed break-words">${linkifySafeText(m.text || '')}</p>`;
     }
 
+    // Seen & Checkmark Footer for Sender's Messages
+    let seenFooterHtml = '';
+    if (isMe) {
+      const readers = (Array.isArray(m.seenBy) ? m.seenBy : [])
+        .filter(uid => uid !== m.senderId)
+        .map(uid => (window.appState.members || []).find(x => x.id === uid)?.nick)
+        .filter(Boolean);
+
+      if (readers.length > 0) {
+        seenFooterHtml = `<span class="text-[9px] font-bold text-emerald-600">✓✓ Seen by ${escChatHtml(readers.join(', '))}</span>`;
+      } else {
+        seenFooterHtml = `<span class="text-[9px] font-semibold text-gray-400">✓ Sent</span>`;
+      }
+    }
+
     const timeRowHtml = showTimeHeader
       ? `<div class="text-center my-1.5"><span class="text-[10px] text-gray-400/90 font-medium px-2.5 py-0.5 rounded-full bg-gray-200/60">${escChatHtml(minuteLabel)}</span></div>`
       : '';
@@ -732,9 +831,15 @@ window.renderChatMessagesList = (msgs) => {
       ${timeRowHtml}
       <div class="flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}">
         ${avHtml}
-        <div class="max-w-[75%] rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
-          ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${escChatHtml(m.senderName || 'Member')}</p>` : ''}
-          ${contentHtml}
+        <div class="max-w-[76%] flex flex-col ${isMe ? 'items-end' : 'items-start'}">
+          <div class="rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
+            ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${escChatHtml(m.senderName || 'Member')}</p>` : ''}
+            ${contentHtml}
+          </div>
+          <div class="flex items-center gap-2 mt-0.5 px-1">
+            ${seenFooterHtml}
+            ${canDelete ? `<button onclick="deleteChatMessage(${idx})" class="text-[10px] text-gray-400 hover:text-red-600 font-bold" title="Delete for Everyone">🗑️ ဖျက်မည်</button>` : ''}
+          </div>
         </div>
       </div>`;
   });
@@ -882,7 +987,7 @@ window.cancelVoiceRec = () => {
   if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
 };
 
-// ==================== LIVE LOCATION SHARING ====================
+// ==================== LIVE LOCATION SHARING (WITH REMOVE / STOP SOS BUTTON) ====================
 function initOrRefreshMap() {
   if (!window.L) return;
   if (!mapInstance) {
@@ -927,15 +1032,24 @@ window.startMyLocation = (minutes) => {
 };
 
 window.stopMyLocation = async () => {
-  if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
-  clearTimeout(locExpireTimer);
-  document.getElementById('stopLocBtn').classList.add('hidden');
-  document.getElementById('myLocStatus').textContent = "လက်ရှိ ပိတ်ထားပါသည် (Private)";
-  document.getElementById('myLocStatus').className = "text-[11px] text-gray-500";
-  delete window.liveLocations[window.currentUser.id];
+  await window.removeSharedLocation(window.currentUser.id);
+};
+
+window.removeSharedLocation = async (memberId) => {
+  if (memberId === window.currentUser?.id) {
+    if (locWatchId) navigator.geolocation.clearWatch(locWatchId);
+    clearTimeout(locExpireTimer);
+    document.getElementById('stopLocBtn').classList.add('hidden');
+    document.getElementById('myLocStatus').textContent = "လက်ရှိ ပိတ်ထားပါသည် (Private)";
+    document.getElementById('myLocStatus').className = "text-[11px] text-gray-500";
+  }
+  delete window.liveLocations[memberId];
   window.renderActiveSharers();
   window.updateMapPins();
-  if (window._fbSaveLocation) await window._fbSaveLocation(window.currentUser.id, { active: false, expiresAt: 0 });
+  if (window._fbSaveLocation) {
+    await window._fbSaveLocation(memberId, { active: false, isSos: false, expiresAt: 0 });
+  }
+  window.showPushBanner('Location Stopped', 'တည်နေရာမျှဝေမှုကို ပိတ်လိုက်ပါပြီ');
 };
 
 window.renderActiveSharers = () => {
@@ -944,41 +1058,113 @@ window.renderActiveSharers = () => {
   if (badge) badge.textContent = `${list.length} Live`;
   const box = document.getElementById('activeSharersList');
   if (!box) return;
-  box.innerHTML = list.map(l => `
-    <div class="bg-white border border-emerald-200 rounded-2xl p-3 flex items-center justify-between">
-      <div>
-        <p class="text-xs font-extrabold text-gray-900">📍 ${escChatHtml(l.name)} (Sharing Live)</p>
-        <p class="text-[11px] text-gray-500">${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</p>
+  box.innerHTML = list.map(l => {
+    const canRemove = l.memberId === window.currentUser?.id || window.currentUser?.role === 'adult';
+    return `
+      <div class="bg-white border ${l.isSos ? 'border-red-300 bg-red-50/40' : 'border-emerald-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-xs font-extrabold text-gray-900 truncate">${l.isSos ? '🆘' : '📍'} ${escChatHtml(l.name)} ${l.isSos ? '(SOS Alert)' : '(Sharing Live)'}</p>
+          <p class="text-[11px] text-gray-500">${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" class="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Google Maps</a>
+          ${canRemove ? `<button onclick="removeSharedLocation('${l.memberId}')" class="px-2.5 py-1.5 rounded-xl bg-gray-900 text-white text-[11px] font-bold" title="Stop / Remove">✕ ဖျက်မည်</button>` : ''}
+        </div>
       </div>
-      <a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" class="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Google Maps</a>
-    </div>
-  `).join('') || '<p class="text-xs text-gray-400 text-center py-2">လက်ရှိ Location Share ထားသူ မရှိသေးပါ</p>';
+    `;
+  }).join('') || '<p class="text-xs text-gray-400 text-center py-2">လက်ရှိ Location Share ထားသူ မရှိသေးပါ</p>';
 };
 
-// ==================== ADMIN SETTINGS & MANUAL DRIVE BACKUP ====================
+// ==================== ADMIN SETTINGS (DRIVE PULL OUT / PULL IN, EDIT EMAIL BUTTON & KIDS PIN) ====================
 window.openAdminSettings = () => {
   const adultRows = window.appState.members.filter(m => m.role === 'adult').map(m => `
-    <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
-      <p class="font-bold text-gray-900">${escChatHtml(m.name)} (@${escChatHtml(m.nick)}) — ${escChatHtml(m.fam)}</p>
-      <input type="email" value="${escChatHtml(m.email || '')}" onchange="updateMemberEmail('${m.id}', this.value)" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="mt-1 w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs" />
+    <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="font-bold text-gray-900 truncate">${escChatHtml(m.name)} (@${escChatHtml(m.nick)}) <span class="text-gray-400">• ${escChatHtml(m.fam)}</span></p>
+          <p id="lblEmail_${m.id}" class="text-[11px] text-gray-500 truncate">${escChatHtml(m.email || 'Email မထည့်ရသေးပါ')}</p>
+        </div>
+        <button type="button" onclick="toggleEditMemberEmail('${m.id}')" class="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-800 text-[10px] font-extrabold shrink-0">✎ Edit</button>
+      </div>
+      <div id="boxEmail_${m.id}" class="hidden flex gap-1.5 pt-1">
+        <input id="inpEmail_${m.id}" type="email" value="${escChatHtml(m.email || '')}" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="flex-1 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold" />
+        <button type="button" onclick="saveMemberEmailBtn('${m.id}')" class="px-3 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold">Save</button>
+      </div>
+    </div>
+  `).join('');
+
+  const kidRows = window.appState.members.filter(m => m.role === 'kid').map(k => `
+    <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200 flex items-center justify-between gap-2">
+      <div>
+        <p class="font-bold text-gray-900">${escChatHtml(k.name)} (@${escChatHtml(k.nick)})</p>
+        <p class="text-[10px] text-gray-500">${escChatHtml(k.fam)} • Current PIN: <b class="text-red-600">${escChatHtml(k.pin || '----')}</b></p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <input id="inpKidPin_${k.id}" type="tel" maxlength="4" pattern="[0-9]*" value="${escChatHtml(k.pin || '')}" class="w-16 text-center bg-white border border-gray-300 rounded-lg py-1.5 text-xs font-black tracking-widest" />
+        <button type="button" onclick="saveKidPinBtn('${k.id}')" class="px-2.5 py-1.5 rounded-lg bg-gray-900 text-white text-[11px] font-bold">Save</button>
+      </div>
     </div>
   `).join('');
 
   window.openModal('⚙️ Family Admin Settings', `
     <div class="space-y-2">
-      <p class="font-extrabold text-red-600">1. Google Apps Script URL (Drive, Noti & Backup)</p>
-      <p class="text-[10px] text-gray-500">script.google.com > Deploy > Manage deployments မှ Web app URL ကို ထည့်ပါ—</p>
+      <p class="font-extrabold text-red-600">1. Google Apps Script URL & Drive Sync (Pull Out / Pull In)</p>
       <input id="inpScriptUrl" type="url" value="${escChatHtml(window.appState.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="saveScriptUrl()" class="py-2 rounded-xl bg-gray-900 text-white font-bold">Save URL</button>
-        <button onclick="triggerManualBackup()" class="py-2 rounded-xl bg-emerald-600 text-white font-bold">☁️ Backup Now</button>
+      <button type="button" onclick="saveScriptUrl()" class="w-full py-2 rounded-xl bg-gray-900 text-white font-bold">Save Apps Script URL</button>
+
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" onclick="triggerDrivePullOut()" class="py-2.5 px-2 rounded-xl bg-emerald-600 text-white font-extrabold text-[11px] leading-tight">
+          ⬆️ Pull Out (Backup)<br><span class="text-[9px] font-normal text-emerald-100">Drive သို့ သိမ်းဆည်းမည်</span>
+        </button>
+        <button type="button" onclick="triggerDrivePullIn()" class="py-2.5 px-2 rounded-xl bg-blue-600 text-white font-extrabold text-[11px] leading-tight">
+          ⬇️ Pull In (Restore)<br><span class="text-[9px] font-normal text-blue-100">Drive မှ ပြန်ထည့်မည်</span>
+        </button>
       </div>
     </div>
+
     <div class="space-y-2 pt-3 border-t border-gray-100">
-      <p class="font-extrabold text-red-600">2. Adult Gmail Accounts (Grandparents & Family)</p>
+      <p class="font-extrabold text-red-600">2. Adult Gmail Accounts (Edit နှိပ်၍ ပြင်ဆင်ပါ)</p>
       ${adultRows}
     </div>
+
+    <div class="space-y-2 pt-3 border-t border-gray-100">
+      <p class="font-extrabold text-red-600">3. Kids 4-Digit Login PINs (ကလေး ၃ ဦး PIN ပြင်ရန်)</p>
+      ${kidRows}
+    </div>
   `);
+};
+
+window.toggleEditMemberEmail = (mId) => {
+  const box = document.getElementById(`boxEmail_${mId}`);
+  if (box) box.classList.toggle('hidden');
+};
+
+window.saveMemberEmailBtn = async (mId) => {
+  const inp = document.getElementById(`inpEmail_${mId}`);
+  const m = window.appState.members.find(x => x.id === mId);
+  if (m && inp) {
+    m.email = inp.value.trim();
+    await window.saveState();
+    const lbl = document.getElementById(`lblEmail_${mId}`);
+    if (lbl) lbl.textContent = m.email || 'Email မထည့်ရသေးပါ';
+    document.getElementById(`boxEmail_${mId}`)?.classList.add('hidden');
+    window.showPushBanner('Saved', `${m.nick} ၏ Gmail ကို သိမ်းဆည်းပြီးပါပြီ`);
+  }
+};
+
+window.saveKidPinBtn = async (kId) => {
+  const inp = document.getElementById(`inpKidPin_${kId}`);
+  const val = (inp?.value || '').trim();
+  if (!/^\d{4}$/.test(val)) {
+    window.showPushBanner('Invalid PIN', 'ဂဏန်း ၄ လုံး တိတိ ရိုက်ထည့်ပါ');
+    return;
+  }
+  const k = window.appState.members.find(x => x.id === kId);
+  if (k) {
+    k.pin = val;
+    await window.saveState();
+    window.showPushBanner('PIN Updated', `${k.nick} ၏ PIN အသစ် (${val}) သိမ်းဆည်းပြီးပါပြီ`);
+  }
 };
 
 window.saveScriptUrl = async () => {
@@ -989,26 +1175,49 @@ window.saveScriptUrl = async () => {
   window.showPushBanner('Saved', 'Google Apps Script URL သိမ်းဆည်းပြီးပါပြီ');
 };
 
-window.triggerManualBackup = async () => {
+// PULL OUT: Save complete appState snapshot to Google Drive before updating
+window.triggerDrivePullOut = async () => {
   if (!window.appState.appsScriptUrl) {
     window.showPushBanner('URL Required', 'Google Apps Script URL အရင်ထည့်ပါ');
     return;
   }
-  window.showPushBanner('Backing Up...', 'Google Drive (Yang_Family_Vault/Backups) ထဲသို့ သိမ်းဆည်းနေပါသည်...');
+  window.showPushBanner('Pulling Out...', 'ဒေတာအားလုံးကို Google Drive (Backups) သို့ သိမ်းဆည်းနေပါသည်...');
   try {
     await fetch(window.appState.appsScriptUrl, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'backup' })
+      body: JSON.stringify({ action: 'backup', stateJson: JSON.stringify(window.appState) })
     });
-    setTimeout(() => window.showPushBanner('Backup Complete', 'Google Drive ထဲသို့ Backup ဖိုင် သိမ်းဆည်းပြီးပါပြီ'), 1500);
+    setTimeout(() => window.showPushBanner('Pull Out Complete ✓', 'Google Drive ထဲသို့ ဒေတာအားလုံး သိမ်းဆည်းပြီးပါပြီ'), 1500);
   } catch (e) {}
 };
 
-window.updateMemberEmail = async (mId, email) => {
-  const m = window.appState.members.find(x => x.id === mId);
-  if (m) { m.email = email.trim(); await window.saveState(); }
+// PULL IN: Restore latest backup JSON from Google Drive
+window.triggerDrivePullIn = async () => {
+  if (!window.appState.appsScriptUrl) {
+    window.showPushBanner('URL Required', 'Google Apps Script URL အရင်ထည့်ပါ');
+    return;
+  }
+  window.showPushBanner('Pulling In...', 'Google Drive မှ နောက်ဆုံးသိမ်းထားသော ဒေတာများကို ပြန်ဆွဲယူနေပါသည်...');
+  try {
+    const res = await fetch(window.appState.appsScriptUrl, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'restore' })
+    });
+    const data = await res.json();
+    if (data?.ok && data?.state) {
+      const keepUrl = window.appState.appsScriptUrl;
+      window.appState = window.sanitizeAppStateUrls({ ...window.appState, ...data.state, appsScriptUrl: keepUrl });
+      await window.saveState();
+      window.closeModal();
+      window.showPushBanner('Pull In Complete ✓', `Google Drive (${data.fileName || 'Backup'}) မှ ဒေတာများ ပြန်ထည့်ပြီးပါပြီ`);
+    } else {
+      window.showPushBanner('Restore Info', data?.error || 'Google Drive ထဲတွင် Backup ဖိုင် မတွေ့သေးပါ');
+    }
+  } catch (e) {
+    window.showPushBanner('Restore Error', 'Google Drive မှ ပြန်ဆွဲယူရာတွင် အမှားဖြစ်နေပါသည်');
+  }
 };
 
 window.triggerAvatarUpload = (mId) => { avatarTargetMemberId = mId; document.getElementById('avatarInput').click(); };
