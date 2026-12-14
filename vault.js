@@ -35,7 +35,7 @@ function ensureVaultArrays() {
   if (!Array.isArray(window.appState.appliances)) window.appState.appliances = [];
 }
 
-// Fallback Clipart & Viewer Helpers (in case data.js is still cached)
+// Fallback Clipart & Viewer Helpers
 if (typeof window.detectApplianceCategory !== 'function') {
   window.detectApplianceCategory = (name = '') => {
     const s = String(name).toLowerCase();
@@ -1110,7 +1110,7 @@ window.openBulkAirConModal = () => {
   }
 
   window.openModal('❄️ Air-Con Maintenance Checklist', `
-    <p class="text-gray-600">ဆေးကြော/ပြုပြင်ပြီးသည့် Air-Con အလုံးများကို အမှန်ခြစ် (`✓`) ရွေးချယ်ပြီး Save နှိပ်ပါ—</p>
+    <p class="text-gray-600">ဆေးကြော/ပြုပြင်ပြီးသည့် Air-Con အလုံးများကို အမှန်ခြစ် (✓) ရွေးချယ်ပြီး Save နှိပ်ပါ—</p>
     <div class="space-y-2 max-h-60 overflow-y-auto">
       ${acList.map(({ a, idx }) => `
         <label class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-2xl p-3 cursor-pointer">
