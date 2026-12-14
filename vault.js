@@ -2,41 +2,161 @@ let currentVaultTab = 'tree';
 let applianceViewMode = 'space'; // 'space' or 'type'
 let activePersonDocTab = 'ALL';
 
-function daysUntil(dateStr) {
-  if (!dateStr) return 9999;
-  return Math.ceil((new Date(dateStr) - new Date()) / 86400000);
+function escHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-window.toggleAcc = (id) => document.getElementById(id).classList.toggle('open');
+function daysUntil(dateStr) {
+  if (!dateStr) return 9999;
+  const target = new Date(dateStr).getTime();
+  if (isNaN(target)) return 9999;
+  return Math.ceil((target - Date.now()) / 86400000);
+}
 
-// ==================== LIST PAGE (URGENT REMINDERS) ====================
+function ensureVaultArrays() {
+  if (!window.appState) window.appState = {};
+  if (!Array.isArray(window.appState.sharedDocs)) {
+    window.appState.sharedDocs = [
+      { id: 'sd1', category: 'သန်းခေါင်စာရင်း (Household List)', files: [] },
+      { id: 'sd2', category: 'လက်ထပ်စာချုပ်များ (Marriage Certificates)', files: [] }
+    ];
+  }
+  if (!Array.isArray(window.appState.spaces)) {
+    window.appState.spaces = ['Living Room', 'Master Bedroom', 'Kitchen'];
+  }
+  if (!Array.isArray(window.appState.members)) window.appState.members = [];
+  if (!Array.isArray(window.appState.properties)) window.appState.properties = [];
+  if (!Array.isArray(window.appState.vehicles)) window.appState.vehicles = [];
+  if (!Array.isArray(window.appState.appliances)) window.appState.appliances = [];
+}
+
+// Fallback Clipart & Viewer Helpers (in case data.js is still cached)
+if (typeof window.detectApplianceCategory !== 'function') {
+  window.detectApplianceCategory = (name = '') => {
+    const s = String(name).toLowerCase();
+    if (/air|ac|daikin|gree|midea|chigo|split|cooler/.test(s)) return 'Air-Con';
+    if (/fridge|refrigerator|freezer|ရေခဲ/.test(s)) return 'Refrigerator';
+    if (/wash|laundry|dryer|အဝတ်လျှော်/.test(s)) return 'Washing Machine';
+    if (/tv|television|oled|qled|တီဗီ/.test(s)) return 'TV';
+    if (/water|heater|geyser|pump|purifier|ရေပူ|ရေစစ်/.test(s)) return 'Water System';
+    if (/rice|oven|microwave|stove|hood|induction|ထမင်း|မီးဖို/.test(s)) return 'Kitchen';
+    if (/solar|inverter|battery|ups|မီးစက်/.test(s)) return 'Power & Solar';
+    return 'General';
+  };
+}
+
+if (typeof window.getApplianceClipart !== 'function') {
+  window.getApplianceClipart = (categoryOrName = '') => {
+    const cat = window.detectApplianceCategory(categoryOrName);
+    const map = {
+      'Air-Con': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="6" y="14" width="52" height="24" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="3"/><line x1="14" y1="31" x2="50" y2="31" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="21" r="2.5" fill="#10B981"/><path d="M20 43 Q17 49 20 54 M32 43 Q29 49 32 54 M44 43 Q41 49 44 54" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`,
+      'Refrigerator': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="16" y="6" width="32" height="52" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="3"/><line x1="16" y1="26" x2="48" y2="26" stroke="#059669" stroke-width="3"/><line x1="22" y1="13" x2="22" y2="21" stroke="#059669" stroke-width="3" stroke-linecap="round"/><line x1="22" y1="32" x2="22" y2="44" stroke="#059669" stroke-width="3" stroke-linecap="round"/></svg>`,
+      'Washing Machine': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="8" width="40" height="48" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-width="3"/><line x1="12" y1="19" x2="52" y2="19" stroke="#0284C7" stroke-width="2.5"/><circle cx="20" cy="13.5" r="2" fill="#0284C7"/><circle cx="27" cy="13.5" r="2" fill="#0284C7"/><circle cx="32" cy="37" r="11" fill="#BAE6FD" stroke="#0284C7" stroke-width="3"/></svg>`,
+      'TV': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="8" y="12" width="48" height="32" rx="5" fill="#F5F3FF" stroke="#7C3AED" stroke-width="3"/><line x1="22" y1="52" x2="42" y2="52" stroke="#7C3AED" stroke-width="3" stroke-linecap="round"/><line x1="32" y1="44" x2="32" y2="52" stroke="#7C3AED" stroke-width="3"/></svg>`,
+      'Water System': `<svg viewBox="0 0 64 64" class="w-9 h-9"><path d="M32 10 C32 10 16 28 16 40 C16 49 23 56 32 56 C41 56 48 49 48 40 C48 28 32 10 32 10 Z" fill="#ECFEFF" stroke="#0891B2" stroke-width="3"/></svg>`,
+      'Kitchen': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="20" width="40" height="32" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="3"/><circle cx="24" cy="36" r="6" fill="#FDE68A" stroke="#D97706" stroke-width="2.5"/><line x1="38" y1="30" x2="46" y2="30" stroke="#D97706" stroke-width="3" stroke-linecap="round"/><line x1="38" y1="38" x2="46" y2="38" stroke="#D97706" stroke-width="3" stroke-linecap="round"/></svg>`,
+      'Power & Solar': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="40" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><path d="M34 22 L25 35 H33 L30 46 L39 33 H31 Z" fill="#DC2626"/></svg>`,
+      'General': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="36" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><circle cx="32" cy="32" r="7" fill="#FCA5A5" stroke="#DC2626" stroke-width="2.5"/></svg>`
+    };
+    return map[cat] || map['General'];
+  };
+}
+
+function previewUrlSafe(url, title) {
+  if (!url || url === '#') return;
+  if (typeof window.openFileViewer === 'function') {
+    window.openFileViewer(url, title);
+    return;
+  }
+  const isImg = url.startsWith('data:image/') || url.includes('lh3.googleusercontent.com') || /\.(jpe?g|png|webp|gif)$/i.test(url);
+  if (isImg) {
+    window.openModal(title, `
+      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
+        <img src="${url}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="${url}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
+        <a href="${url}" download="Yang_Family_File.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+      </div>
+    `);
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+window.viewSharedDocFile = (sIdx, fIdx) => {
+  const f = window.appState.sharedDocs?.[sIdx]?.files?.[fIdx];
+  if (f) previewUrlSafe(f.url, f.name);
+};
+window.viewMemberDocFile = (mId, dIdx) => {
+  const m = window.appState.members.find(x => x.id === mId);
+  const d = m?.docs?.[dIdx];
+  if (d) previewUrlSafe(d.url, `${d.category} - ${m.nick}`);
+};
+window.viewPropDocFile = (pIdx, dIdx) => {
+  const d = window.appState.properties?.[pIdx]?.docs?.[dIdx];
+  if (d) previewUrlSafe(d.url, d.name);
+};
+window.viewVehAsset = (vIdx, kind) => {
+  const v = window.appState.vehicles?.[vIdx];
+  if (!v) return;
+  if (kind === 'photo') previewUrlSafe(v.photo, `${v.name} (${v.plate})`);
+  else if (kind === 'wheel') previewUrlSafe(v.wheelTaxUrl, `Wheel Tax - ${v.plate}`);
+  else if (kind === 'ins') previewUrlSafe(v.insuranceUrl, `Insurance - ${v.plate}`);
+};
+window.viewAppAsset = (aIdx, kind) => {
+  const a = window.appState.appliances?.[aIdx];
+  if (!a) return;
+  if (kind === 'voucher') previewUrlSafe(a.voucherUrl, `Voucher - ${a.name}`);
+  else if (kind === 'warranty') previewUrlSafe(a.warrantyCardUrl, `Warranty - ${a.name}`);
+};
+
+window.toggleAcc = (id) => {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+};
+
+// ==================== 1. LIST PAGE (URGENT REMINDERS) ====================
 window.renderListPage = () => {
-  // 1. Air-Con Maintenance List
-  const acItems = (window.appState.appliances || [])
+  ensureVaultArrays();
+  const listAppEl = document.getElementById('list-app-items');
+  const listVehEl = document.getElementById('list-veh-items');
+  const listDocEl = document.getElementById('list-doc-items');
+  if (!listAppEl || !listVehEl || !listDocEl) return;
+
+  // 1. Air-Con Maintenance
+  const acItems = window.appState.appliances
     .map((a, idx) => ({ ...a, idx, days: daysUntil(a.nextMaint) }))
-    .filter(a => a.category === 'Air-Con' || /air|ac|daikin|gree|midea/i.test(a.name))
+    .filter(a => a.category === 'Air-Con' || /air|ac|daikin|gree|midea/i.test(a.name || ''))
     .map(a => ({ ...a, urgent: a.days <= 30 }));
 
   const urgentAppCount = acItems.filter(x => x.urgent).length;
-  document.getElementById('badge-app').textContent = urgentAppCount ? `Due (${urgentAppCount})` : `${acItems.length} OK`;
-  document.getElementById('list-app-items').innerHTML = `
+  const badgeApp = document.getElementById('badge-app');
+  if (badgeApp) badgeApp.textContent = urgentAppCount ? `Due (${urgentAppCount})` : `${acItems.length} OK`;
+
+  listAppEl.innerHTML = `
     <button onclick="openBulkAirConModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs shadow-xs">
       🔧 Air-Con Maintenance စစ်ဆေးရန် (${acItems.length} လုံး)
     </button>
     ${acItems.map(a => `
       <div class="bg-white border ${a.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
         <div>
-          <p class="text-xs font-extrabold text-gray-900">${a.name} <span class="text-gray-400">(${a.space})</span></p>
-          <p class="text-[11px] ${a.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Next Service: ${a.nextMaint || 'Not set'} (${a.days < 9000 ? a.days + ' days' : '-'})</p>
+          <p class="text-xs font-extrabold text-gray-900">${escHtml(a.name)} <span class="text-gray-400">(${escHtml(a.space || 'Living Room')})</span></p>
+          <p class="text-[11px] ${a.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Next Service: ${escHtml(a.nextMaint || 'Not set')} (${a.days < 9000 ? a.days + ' days' : '-'})</p>
         </div>
-        <button onclick="editListDate('app', ${a.idx})" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold shrink-0">Edit</button>
+        <button onclick="editListDate(${a.idx})" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold shrink-0">Edit</button>
       </div>
     `).join('')}
   `;
 
-  // 2. Vehicles List (Wheel Tax & Insurance)
+  // 2. Vehicles (Wheel Tax & Insurance)
   const vehDocs = [];
-  (window.appState.vehicles || []).forEach((v, vIdx) => {
+  window.appState.vehicles.forEach((v, vIdx) => {
     if (v.wheelTaxDue) {
       const d = daysUntil(v.wheelTaxDue);
       vehDocs.push({ vName: `${v.name} (${v.plate})`, vIdx, kind: 'wheel', name: 'Wheel Tax (ဝှီးတက်)', due: v.wheelTaxDue, days: d, urgent: d <= 90 });
@@ -47,12 +167,14 @@ window.renderListPage = () => {
     }
   });
   const urgentVehCount = vehDocs.filter(x => x.urgent).length;
-  document.getElementById('badge-veh').textContent = urgentVehCount ? `Due (${urgentVehCount})` : `${vehDocs.length} OK`;
-  document.getElementById('list-veh-items').innerHTML = vehDocs.map(vd => `
+  const badgeVeh = document.getElementById('badge-veh');
+  if (badgeVeh) badgeVeh.textContent = urgentVehCount ? `Due (${urgentVehCount})` : `${vehDocs.length} OK`;
+
+  listVehEl.innerHTML = vehDocs.map(vd => `
     <div class="bg-white border ${vd.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
       <div>
-        <p class="text-xs font-extrabold text-gray-900">${vd.vName} • ${vd.name}</p>
-        <p class="text-[11px] ${vd.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Due: ${vd.due} (${vd.days} days left)</p>
+        <p class="text-xs font-extrabold text-gray-900">${escHtml(vd.vName)} • ${escHtml(vd.name)}</p>
+        <p class="text-[11px] ${vd.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">Due: ${escHtml(vd.due)} (${vd.days} days left)</p>
       </div>
       <div class="flex gap-1.5 shrink-0">
         <button onclick="editVehListDate(${vd.vIdx}, '${vd.kind}')" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold">Edit</button>
@@ -62,8 +184,9 @@ window.renderListPage = () => {
   `).join('') || '<p class="text-xs text-gray-400 text-center py-2">No vehicle renewals</p>';
 
   // 3. Personal Docs (7-Month Passport Rule + Driving License)
-  const orderedMembers = [...(window.appState.members || [])].sort((a, b) => {
-    const score = (m) => m.fam === window.currentUser?.fam ? 1 : (m.fam === 'FAM-01' ? 2 : 3);
+  const myFamCode = window.currentUser?.fam || 'FAM-04';
+  const orderedMembers = [...window.appState.members].sort((a, b) => {
+    const score = (m) => m.fam === myFamCode ? 1 : (m.fam === 'FAM-01' ? 2 : 3);
     return score(a) - score(b);
   });
 
@@ -91,22 +214,25 @@ window.renderListPage = () => {
   });
 
   const urgentDocCount = docRows.filter(x => x.urgent).length;
-  document.getElementById('badge-doc').textContent = urgentDocCount ? `Renew (${urgentDocCount})` : `${docRows.length} OK`;
-  document.getElementById('list-doc-items').innerHTML = docRows.map(r => `
+  const badgeDoc = document.getElementById('badge-doc');
+  if (badgeDoc) badgeDoc.textContent = urgentDocCount ? `Renew (${urgentDocCount})` : `${docRows.length} OK`;
+
+  listDocEl.innerHTML = docRows.map(r => `
     <div class="bg-white border ${r.urgent ? 'border-red-300' : 'border-gray-200'} rounded-2xl p-3 flex items-center justify-between gap-2">
       <div>
-        <p class="text-xs font-extrabold text-gray-900">${r.label}</p>
-        <p class="text-[11px] ${r.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">${r.date} • ${r.note}</p>
+        <p class="text-xs font-extrabold text-gray-900">${escHtml(r.label)}</p>
+        <p class="text-[11px] ${r.urgent ? 'text-red-600 font-bold' : 'text-gray-500'}">${escHtml(r.date)} • ${escHtml(r.note)}</p>
       </div>
       <button onclick="editMemberDocDate('${r.mId}', '${r.kind}', '${r.date}')" class="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-bold shrink-0">Edit</button>
     </div>
   `).join('');
 
-  document.getElementById('homeListBadge').textContent = urgentAppCount + urgentVehCount + urgentDocCount;
+  const homeBadge = document.getElementById('homeListBadge');
+  if (homeBadge) homeBadge.textContent = urgentAppCount + urgentVehCount + urgentDocCount;
 };
 
-window.editListDate = (type, i1) => {
-  const cur = window.appState.appliances[i1].nextMaint || '';
+window.editListDate = (i1) => {
+  const cur = window.appState.appliances[i1]?.nextMaint || '';
   window.openModal('Update Maintenance Date', `
     <input id="inpNewDue" type="date" value="${cur}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
     <button onclick="saveListDate(${i1})" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Date</button>
@@ -114,12 +240,16 @@ window.editListDate = (type, i1) => {
 };
 window.saveListDate = async (i1) => {
   const val = document.getElementById('inpNewDue').value;
-  if (val) { window.appState.appliances[i1].nextMaint = val; await window.saveState(); }
+  if (val && window.appState.appliances[i1]) {
+    window.appState.appliances[i1].nextMaint = val;
+    await window.saveState();
+  }
   window.closeModal();
 };
 
 window.editVehListDate = (vIdx, kind) => {
   const v = window.appState.vehicles[vIdx];
+  if (!v) return;
   const cur = kind === 'wheel' ? v.wheelTaxDue : v.insuranceDue;
   window.openModal(`Update ${kind === 'wheel' ? 'Wheel Tax' : 'Insurance'} Due Date`, `
     <input id="inpVehNewDue" type="date" value="${cur || ''}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
@@ -128,7 +258,7 @@ window.editVehListDate = (vIdx, kind) => {
 };
 window.saveVehListDate = async (vIdx, kind) => {
   const val = document.getElementById('inpVehNewDue').value;
-  if (val) {
+  if (val && window.appState.vehicles[vIdx]) {
     if (kind === 'wheel') window.appState.vehicles[vIdx].wheelTaxDue = val;
     else window.appState.vehicles[vIdx].insuranceDue = val;
     await window.saveState();
@@ -137,12 +267,15 @@ window.saveVehListDate = async (vIdx, kind) => {
 };
 window.markVehListDone = async (vIdx, kind) => {
   const v = window.appState.vehicles[vIdx];
+  if (!v) return;
   const base = new Date();
   base.setFullYear(base.getFullYear() + 1);
   const nextStr = base.toISOString().split('T')[0];
   if (kind === 'wheel') v.wheelTaxDue = nextStr;
   else v.insuranceDue = nextStr;
-  window.broadcastFamilyPush('Vehicle Renewed', `${v.name} (${v.plate}) ${kind === 'wheel' ? 'Wheel Tax' : 'Insurance'} သက်တမ်းတိုးပြီးပါပြီ`);
+  if (typeof window.broadcastFamilyPush === 'function') {
+    window.broadcastFamilyPush('Vehicle Renewed', `${v.name} (${v.plate}) ${kind === 'wheel' ? 'Wheel Tax' : 'Insurance'} သက်တမ်းတိုးပြီးပါပြီ`);
+  }
   await window.saveState();
 };
 
@@ -163,7 +296,7 @@ window.saveMemberDocDate = async (mId, kind) => {
   window.closeModal();
 };
 
-// ==================== FAMILY VAULT TABS ====================
+// ==================== 2. FAMILY VAULT TABS ====================
 window.setVaultTab = (tab) => {
   currentVaultTab = tab;
   document.querySelectorAll('.vtab-btn').forEach(b => {
@@ -177,15 +310,18 @@ window.setVaultTab = (tab) => {
 };
 
 window.renderVaultTab = () => {
-  const q = (document.getElementById('vaultSearch').value || '').trim().toLowerCase();
+  ensureVaultArrays();
   const box = document.getElementById('vaultContent');
+  if (!box) return;
+  const searchInput = document.getElementById('vaultSearch');
+  const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
 
-  // 1. FAMILY TREE TAB (Top Shared Family Docs + Individual Member Vaults)
+  // TAB 1: FAMILY TREE (Top Shared Family Docs + Individual Member Vaults)
   if (currentVaultTab === 'tree') {
-    const sharedHtml = (window.appState.sharedDocs || []).map((sd, sIdx) => `
+    const sharedHtml = window.appState.sharedDocs.map((sd, sIdx) => `
       <div class="bg-white border border-red-200 rounded-2xl p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-xs font-extrabold text-red-700">📂 ${sd.category}</p>
+          <p class="text-xs font-extrabold text-red-700">📂 ${escHtml(sd.category)}</p>
           <label class="px-2.5 py-1 rounded-xl bg-red-600 text-white text-[10px] font-bold cursor-pointer shrink-0">
             + Upload Photo / PDF
             <input type="file" accept="image/*,.pdf,application/pdf" class="hidden" onchange="uploadSharedDocFile(event, ${sIdx})" />
@@ -194,12 +330,12 @@ window.renderVaultTab = () => {
         <div class="space-y-1.5">
           ${(sd.files || []).map((f, fIdx) => `
             <div class="flex items-center justify-between bg-gray-50 px-2.5 py-2 rounded-xl border border-gray-100 gap-2">
-              <button onclick="openFileViewer('${f.url}', '${f.name}')" class="text-[11px] font-bold text-gray-800 hover:text-red-600 truncate text-left flex-1">
-                ${/\.pdf$/i.test(f.name) ? '📕' : '🖼️'} ${f.name}
+              <button onclick="viewSharedDocFile(${sIdx}, ${fIdx})" class="text-[11px] font-bold text-gray-800 hover:text-red-600 truncate text-left flex-1">
+                ${/\.pdf$/i.test(f.name) ? '📕' : '🖼️'} ${escHtml(f.name)}
               </button>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button onclick="openFileViewer('${f.url}', '${f.name}')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
-                <a href="${f.url}" download="${f.name}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
+                <button onclick="viewSharedDocFile(${sIdx}, ${fIdx})" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
+                <a href="${escHtml(f.url)}" download="${escHtml(f.name)}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
                 <button onclick="deleteSharedDocFile(${sIdx}, ${fIdx})" class="px-1.5 py-1 rounded-lg bg-gray-200 text-gray-600 text-[10px] font-bold">✕</button>
               </div>
             </div>
@@ -209,33 +345,31 @@ window.renderVaultTab = () => {
     `).join('');
 
     const filteredMembers = window.appState.members.filter(m =>
-      !q || m.name.toLowerCase().includes(q) || m.nick.toLowerCase().includes(q) || m.fam.toLowerCase().includes(q)
+      !q || (m.name || '').toLowerCase().includes(q) || (m.nick || '').toLowerCase().includes(q) || (m.fam || '').toLowerCase().includes(q)
     );
 
     box.innerHTML = `
-      <!-- TOP SHARED FAMILY DOCUMENTS -->
       <div class="bg-red-50/80 border border-red-200 rounded-3xl p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <div>
             <h3 class="text-xs font-black text-red-800">👨‍👩‍👧‍👦 မိသားစုဘုံဖိုင်များ (Shared Family Docs)</h3>
             <p class="text-[10px] text-red-600/80">အားလုံးနှင့်သက်ဆိုင်သော ဖိုင်များ ဝင်ကြည့်/Download လုပ်နိုင်သည်</p>
           </div>
-          <button onclick="openAddSharedCategoryModal()" class="px-2.5 py-1.5 rounded-xl bg-white text-red-600 border border-red-200 text-[10px] font-extrabold">+ Add Folder</button>
+          <button onclick="openAddSharedCategoryModal()" class="px-2.5 py-1.5 rounded-xl bg-white text-red-600 border border-red-200 text-[10px] font-extrabold shrink-0">+ Add Folder</button>
         </div>
         ${sharedHtml}
       </div>
 
-      <!-- INDIVIDUAL MEMBERS LIST -->
       <p class="text-xs font-extrabold text-gray-700 pt-1 px-1">👤 တစ်ဦးချင်းစီ၏ ကိုယ်ပိုင်စာရွက်စာတမ်းများ (Personal Vault)</p>
       ${filteredMembers.map(m => `
         <div class="bg-white border border-gray-200 rounded-3xl p-3.5 flex items-center justify-between shadow-2xs">
           <div class="flex items-center gap-3 min-w-0">
             <button onclick="triggerAvatarUpload('${m.id}')" class="w-11 h-11 rounded-full bg-red-100 text-red-700 font-extrabold flex items-center justify-center overflow-hidden shrink-0 border border-red-200">
-              ${m.avatar ? `<img src="${m.avatar}" class="w-full h-full object-cover" />` : m.nick[0]}
+              ${m.avatar ? `<img src="${escHtml(m.avatar)}" class="w-full h-full object-cover" />` : escHtml((m.nick || 'Y')[0])}
             </button>
             <div class="min-w-0">
-              <p class="text-xs font-extrabold text-gray-900 truncate">${m.name} <span class="text-red-600">(@${m.nick})</span></p>
-              <p class="text-[11px] text-gray-500">${m.fam} • ${m.role === 'kid' ? 'Kid (PIN)' : (m.email || 'Email not set')}</p>
+              <p class="text-xs font-extrabold text-gray-900 truncate">${escHtml(m.name)} <span class="text-red-600">(@${escHtml(m.nick)})</span></p>
+              <p class="text-[11px] text-gray-500">${escHtml(m.fam)} • ${m.role === 'kid' ? 'Kid (PIN)' : escHtml(m.email || 'Email not set')}</p>
             </div>
           </div>
           <button onclick="openMemberDocsModal('${m.id}', 'ALL')" class="px-3 py-1.5 rounded-xl bg-red-50 text-red-600 font-bold text-[11px] shrink-0">Docs (${(m.docs || []).length})</button>
@@ -244,22 +378,23 @@ window.renderVaultTab = () => {
     `;
   }
 
-  // 2. HEALTH TAB
+  // TAB 2: HEALTH
   else if (currentVaultTab === 'health') {
-    const myFam = window.appState.members.filter(m => m.fam === window.currentUser.fam);
-    const others = window.appState.members.filter(m => m.fam !== window.currentUser.fam);
+    const myFamCode = window.currentUser?.fam || 'FAM-04';
+    const myFam = window.appState.members.filter(m => m.fam === myFamCode);
+    const others = window.appState.members.filter(m => m.fam !== myFamCode);
     box.innerHTML = `
       <div class="bg-red-50 border border-red-200 rounded-2xl p-3">
-        <p class="text-xs font-extrabold text-red-700 mb-2">🩺 My Family Health (${window.currentUser.fam} — Editable)</p>
+        <p class="text-xs font-extrabold text-red-700 mb-2">🩺 My Family Health (${escHtml(myFamCode)} — Editable)</p>
         <div class="space-y-2">
           ${myFam.map(m => `
             <div class="bg-white rounded-2xl p-3 border border-red-100">
               <div class="flex justify-between items-center">
-                <p class="text-xs font-extrabold text-gray-900">${m.name} (@${m.nick})</p>
+                <p class="text-xs font-extrabold text-gray-900">${escHtml(m.name)} (@${escHtml(m.nick)})</p>
                 <button onclick="openEditHealthModal('${m.id}')" class="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold">Edit Health</button>
               </div>
-              <p class="text-[11px] text-gray-600 mt-1">Blood: <b>${m.blood || '-'}</b> • Allergy: <b>${m.allergy || 'None'}</b></p>
-              ${m.insurance ? `<p class="text-[11px] text-emerald-700 font-semibold">Insurance: ${m.insurance}</p>` : ''}
+              <p class="text-[11px] text-gray-600 mt-1">Blood: <b>${escHtml(m.blood || '-')}</b> • Allergy: <b>${escHtml(m.allergy || 'None')}</b></p>
+              ${m.insurance ? `<p class="text-[11px] text-emerald-700 font-semibold">Insurance: ${escHtml(m.insurance)}</p>` : ''}
             </div>
           `).join('')}
         </div>
@@ -267,31 +402,34 @@ window.renderVaultTab = () => {
       <p class="text-xs font-extrabold text-gray-700 pt-1">Other Family Members (View Only)</p>
       ${others.map(m => `
         <div class="bg-white border border-gray-200 rounded-2xl p-3">
-          <p class="text-xs font-bold text-gray-900">${m.name} (@${m.nick}) <span class="text-gray-400">• ${m.fam}</span></p>
-          <p class="text-[11px] text-gray-600 mt-0.5">Blood: <b>${m.blood || '-'}</b> • Allergy: <b>${m.allergy || 'None'}</b></p>
+          <p class="text-xs font-bold text-gray-900">${escHtml(m.name)} (@${escHtml(m.nick)}) <span class="text-gray-400">• ${escHtml(m.fam)}</span></p>
+          <p class="text-[11px] text-gray-600 mt-0.5">Blood: <b>${escHtml(m.blood || '-')}</b> • Allergy: <b>${escHtml(m.allergy || 'None')}</b></p>
         </div>
       `).join('')}
     `;
   }
 
-  // 3. PROPERTIES TAB
+  // TAB 3: PROPERTIES
   else if (currentVaultTab === 'properties') {
+    const filteredProps = window.appState.properties.filter(p =>
+      !q || (p.township || '').toLowerCase().includes(q) || (p.title || '').toLowerCase().includes(q)
+    );
     box.innerHTML = `
       <button onclick="openAddPropertyModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Property / Land Grant</button>
-      ${window.appState.properties.map((p, idx) => `
+      ${filteredProps.map((p, idx) => `
         <div class="bg-white border border-gray-200 rounded-3xl p-3.5 space-y-2">
           <div class="flex justify-between items-start">
             <div>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600">${p.township}</span>
-              <h4 class="text-xs font-extrabold text-gray-900 mt-1">${p.title}</h4>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600">${escHtml(p.township)}</span>
+              <h4 class="text-xs font-extrabold text-gray-900 mt-1">${escHtml(p.title)}</h4>
             </div>
             <button onclick="deleteProperty(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold">Delete</button>
           </div>
           <div class="space-y-1.5">
-            ${(p.docs || []).map(d => `
+            ${(p.docs || []).map((d, dIdx) => `
               <div class="flex items-center justify-between bg-gray-50 px-2.5 py-1.5 rounded-xl">
-                <button onclick="openFileViewer('${d.url}', '${d.name}')" class="text-[11px] text-blue-600 font-bold underline truncate text-left">📄 ${d.name}</button>
-                <a href="${d.url}" download="${d.name}" target="_blank" class="text-[10px] font-bold text-emerald-700 px-2">⬇</a>
+                <button onclick="viewPropDocFile(${idx}, ${dIdx})" class="text-[11px] text-blue-600 font-bold underline truncate text-left">📄 ${escHtml(d.name)}</button>
+                <a href="${escHtml(d.url)}" download="${escHtml(d.name)}" target="_blank" class="text-[10px] font-bold text-emerald-700 px-2">⬇</a>
               </div>
             `).join('')}
           </div>
@@ -304,27 +442,30 @@ window.renderVaultTab = () => {
     `;
   }
 
-  // 4. VEHICLES TAB (ROUNDED-RECTANGLE PHOTO CARDS + WHEEL TAX + INSURANCE)
+  // TAB 4: VEHICLES (ROUNDED-RECTANGLE PHOTO CARDS + WHEEL TAX + INSURANCE)
   else if (currentVaultTab === 'vehicles') {
+    const filteredVehs = window.appState.vehicles
+      .map((v, idx) => ({ v, idx }))
+      .filter(({ v }) => !q || (v.name || '').toLowerCase().includes(q) || (v.plate || '').toLowerCase().includes(q) || (v.owner || '').toLowerCase().includes(q));
+
     box.innerHTML = `
       <button onclick="openAddVehicleModal()" class="w-full py-3 rounded-2xl bg-red-600 text-white font-bold text-xs shadow-sm">+ Add Vehicle</button>
-      ${window.appState.vehicles.map((v, idx) => {
+      ${filteredVehs.map(({ v, idx }) => {
         const totalCost = (v.logs || []).reduce((s, l) => s + Number(l.cost || 0), 0);
         const isEv = (v.fuelType || 'EV') === 'EV';
         return `
           <div class="bg-white border border-gray-200 rounded-3xl overflow-hidden shadow-xs">
-            <!-- Rounded-Rectangle Vehicle Photo Banner -->
-            <div class="relative h-36 bg-gray-100 overflow-hidden">
+            <div class="relative h-36 bg-gray-100 overflow-hidden rounded-t-3xl">
               ${v.photo
-                ? `<img src="${v.photo}" onclick="openFileViewer('${v.photo}', '${v.name}')" class="w-full h-full object-cover cursor-pointer" />`
+                ? `<img src="${escHtml(v.photo)}" onclick="viewVehAsset(${idx}, 'photo')" class="w-full h-full object-cover cursor-pointer" />`
                 : `<div class="w-full h-full bg-gradient-to-br from-gray-800 to-gray-900 text-white flex flex-col items-center justify-center">
                      <span class="text-3xl">🚘</span>
                      <span class="text-[11px] text-gray-300 mt-1">No Vehicle Photo</span>
                    </div>`
               }
               <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                <span class="px-2.5 py-1 rounded-xl text-[10px] font-black text-white shadow ${isEv ? 'bg-emerald-600' : 'bg-amber-600'}">${v.fuelType || 'ICE'}</span>
-                <span class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold bg-black/70 text-white">👤 ${v.owner || 'Family'}</span>
+                <span class="px-2.5 py-1 rounded-xl text-[10px] font-black text-white shadow ${isEv ? 'bg-emerald-600' : 'bg-amber-600'}">${escHtml(v.fuelType || 'ICE')}</span>
+                <span class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold bg-black/70 text-white">👤 ${escHtml(v.owner || 'Family')}</span>
               </div>
               <label class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-xl bg-white/90 text-gray-900 text-[10px] font-extrabold shadow cursor-pointer">
                 📷 Photo
@@ -335,18 +476,17 @@ window.renderVaultTab = () => {
             <div class="p-3.5 space-y-2.5">
               <div class="flex justify-between items-start">
                 <div>
-                  <h4 class="text-sm font-black text-gray-900">${v.name} <span class="text-red-600">• ${v.plate}</span></h4>
+                  <h4 class="text-sm font-black text-gray-900">${escHtml(v.name)} <span class="text-red-600">• ${escHtml(v.plate)}</span></h4>
                   <p class="text-[11px] text-gray-500">Maintenance Total: <b>${totalCost.toLocaleString()} Ks</b></p>
                 </div>
                 <button onclick="deleteVehicle(${idx})" class="text-gray-400 hover:text-red-600 text-xs font-bold">Delete</button>
               </div>
 
-              <!-- Wheel Tax & Insurance Status Rows -->
               <div class="grid grid-cols-1 gap-1.5 bg-gray-50 p-2.5 rounded-2xl border border-gray-100">
                 <div class="flex items-center justify-between text-[11px]">
-                  <span class="font-bold text-gray-700">🪪 Wheel Tax: <b class="text-red-600">${v.wheelTaxDue || 'Not set'}</b></span>
+                  <span class="font-bold text-gray-700">🪪 Wheel Tax: <b class="text-red-600">${escHtml(v.wheelTaxDue || 'Not set')}</b></span>
                   <div class="flex items-center gap-1">
-                    ${v.wheelTaxUrl ? `<button onclick="openFileViewer('${v.wheelTaxUrl}', 'Wheel Tax - ${v.plate}')" class="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-700 font-bold text-[10px]">View</button>` : ''}
+                    ${v.wheelTaxUrl ? `<button onclick="viewVehAsset(${idx}, 'wheel')" class="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-700 font-bold text-[10px]">View</button>` : ''}
                     <label class="px-2 py-0.5 rounded-lg bg-white border border-gray-200 text-gray-700 font-bold text-[10px] cursor-pointer">
                       ${v.wheelTaxUrl ? 'Update' : '+ Photo'}
                       <input type="file" accept="image/*,.pdf,application/pdf" class="hidden" onchange="uploadVehSingleDoc(event, ${idx}, 'wheel')" />
@@ -354,9 +494,9 @@ window.renderVaultTab = () => {
                   </div>
                 </div>
                 <div class="flex items-center justify-between text-[11px]">
-                  <span class="font-bold text-gray-700">🛡️ Insurance: <b class="text-red-600">${v.insuranceDue || 'Not set'}</b></span>
+                  <span class="font-bold text-gray-700">🛡️ Insurance: <b class="text-red-600">${escHtml(v.insuranceDue || 'Not set')}</b></span>
                   <div class="flex items-center gap-1">
-                    ${v.insuranceUrl ? `<button onclick="openFileViewer('${v.insuranceUrl}', 'Insurance - ${v.plate}')" class="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-700 font-bold text-[10px]">View</button>` : ''}
+                    ${v.insuranceUrl ? `<button onclick="viewVehAsset(${idx}, 'ins')" class="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-700 font-bold text-[10px]">View</button>` : ''}
                     <label class="px-2 py-0.5 rounded-lg bg-white border border-gray-200 text-gray-700 font-bold text-[10px] cursor-pointer">
                       ${v.insuranceUrl ? 'Update' : '+ Photo'}
                       <input type="file" accept="image/*,.pdf,application/pdf" class="hidden" onchange="uploadVehSingleDoc(event, ${idx}, 'ins')" />
@@ -376,9 +516,9 @@ window.renderVaultTab = () => {
     `;
   }
 
-  // 5. APPLIANCES TAB (CREATE SPACE, BY SPACE / BY TYPE, AUTO CLIPART, REFERENCE PRICE + VOUCHER, BULK AIR-CON MAINTENANCE)
+  // TAB 5: APPLIANCES (CREATE SPACE, BY SPACE / BY TYPE, AUTO CLIPART, REFERENCE PRICE + VOUCHER, BULK AIR-CON)
   else if (currentVaultTab === 'appliances') {
-    const acCount = (window.appState.appliances || []).filter(a => a.category === 'Air-Con' || /air|ac/i.test(a.name)).length;
+    const acCount = window.appState.appliances.filter(a => a.category === 'Air-Con' || /air|ac/i.test(a.name || '')).length;
 
     const topControls = `
       <div class="grid grid-cols-2 gap-2">
@@ -401,7 +541,7 @@ window.renderVaultTab = () => {
       if (a.hasWarranty && a.warrantyEnd) {
         const left = daysUntil(a.warrantyEnd);
         warrantyHtml = left > 0
-          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">🛡️ Warranty: ${a.warrantyEnd} (${left}d)</span>`
+          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">🛡️ Warranty: ${escHtml(a.warrantyEnd)} (${left}d)</span>`
           : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600">Warranty Expired</span>`;
       }
 
@@ -413,8 +553,8 @@ window.renderVaultTab = () => {
                 ${clipart}
               </div>
               <div class="min-w-0">
-                <h4 class="text-xs font-extrabold text-gray-900 truncate">${a.name}</h4>
-                <p class="text-[10px] text-gray-500 mt-0.5">${a.space} • ${a.category} • Bought: ${a.buyDate || '-'}</p>
+                <h4 class="text-xs font-extrabold text-gray-900 truncate">${escHtml(a.name)}</h4>
+                <p class="text-[10px] text-gray-500 mt-0.5">${escHtml(a.space || 'Living Room')} • ${escHtml(a.category || 'General')} • Bought: ${escHtml(a.buyDate || '-')}</p>
                 <div class="mt-1 flex flex-wrap items-center gap-1">
                   ${warrantyHtml}
                   <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">Repair: ${totalRep.toLocaleString()} Ks</span>
@@ -432,18 +572,20 @@ window.renderVaultTab = () => {
       `;
     };
 
-    let groupedHtml = '';
-    const allApps = (window.appState.appliances || []).map((a, idx) => ({ a, idx }));
+    const allApps = window.appState.appliances
+      .map((a, idx) => ({ a, idx }))
+      .filter(({ a }) => !q || (a.name || '').toLowerCase().includes(q) || (a.space || '').toLowerCase().includes(q) || (a.category || '').toLowerCase().includes(q));
 
+    let groupedHtml = '';
     if (applianceViewMode === 'space') {
-      const spaceNames = [...new Set([...(window.appState.spaces || []), ...allApps.map(x => x.a.space || 'Living Room')])];
+      const spaceNames = [...new Set([...window.appState.spaces, ...allApps.map(x => x.a.space || 'Living Room')])];
       groupedHtml = spaceNames.map(sp => {
         const items = allApps.filter(x => (x.a.space || 'Living Room') === sp);
         return `
           <div class="space-y-2 pt-1">
             <div class="flex items-center justify-between px-1">
-              <h3 class="text-xs font-black text-gray-800">🏠 ${sp} (${items.length})</h3>
-              <button onclick="openAddApplianceModal('${sp}')" class="text-[11px] font-bold text-red-600">+ Add here</button>
+              <h3 class="text-xs font-black text-gray-800">🏠 ${escHtml(sp)} (${items.length})</h3>
+              <button onclick="openAddApplianceModal('${escHtml(sp)}')" class="text-[11px] font-bold text-red-600">+ Add here</button>
             </div>
             ${items.map(x => renderSingleApplianceCard(x.a, x.idx)).join('') || '<p class="text-[11px] text-gray-400 bg-white rounded-2xl p-3 text-center border border-dashed border-gray-200">ဤအခန်းတွင် ပစ္စည်း မထည့်ရသေးပါ</p>'}
           </div>
@@ -455,7 +597,7 @@ window.renderVaultTab = () => {
         const items = allApps.filter(x => (x.a.category || 'General') === tp);
         return `
           <div class="space-y-2 pt-1">
-            <h3 class="text-xs font-black text-gray-800 px-1">📦 ${tp} (${items.length})</h3>
+            <h3 class="text-xs font-black text-gray-800 px-1">📦 ${escHtml(tp)} (${items.length})</h3>
             ${items.map(x => renderSingleApplianceCard(x.a, x.idx)).join('')}
           </div>
         `;
@@ -471,7 +613,7 @@ window.setApplianceViewMode = (mode) => {
   window.renderVaultTab();
 };
 
-// ==================== SHARED FAMILY DOCS HANDLERS ====================
+// ==================== 3. SHARED FAMILY DOCS HANDLERS ====================
 window.openAddSharedCategoryModal = () => {
   window.openModal('Add Shared Family Folder', `
     <input id="inpSharedCat" type="text" placeholder="ဥပမာ - ကားစာချုပ်များ / အမွေစာချုပ်" class="w-full border border-gray-300 rounded-xl p-3 text-xs font-bold" />
@@ -481,6 +623,7 @@ window.openAddSharedCategoryModal = () => {
 window.saveSharedCategory = async () => {
   const cat = document.getElementById('inpSharedCat').value.trim();
   if (cat) {
+    ensureVaultArrays();
     window.appState.sharedDocs.push({ id: 'sd' + Date.now(), category: cat, files: [] });
     await window.saveState();
   }
@@ -498,10 +641,12 @@ window.deleteSharedDocFile = async (sIdx, fIdx) => {
   await window.saveState();
 };
 
-// ==================== INDIVIDUAL MEMBER VAULT (WITH SMART CARD TAB) ====================
+// ==================== 4. INDIVIDUAL MEMBER VAULT (WITH SMART CARD TAB) ====================
 window.openMemberDocsModal = (mId, filterTab = 'ALL') => {
   activePersonDocTab = filterTab;
   const m = window.appState.members.find(x => x.id === mId);
+  if (!m) return;
+
   const tabs = [
     { id: 'ALL', label: 'All' },
     { id: 'NRC', label: 'NRC (မှတ်ပုံတင်)' },
@@ -532,12 +677,12 @@ window.openMemberDocsModal = (mId, filterTab = 'ALL') => {
     <div class="space-y-2 max-h-56 overflow-y-auto">
       ${filteredDocs.map(d => `
         <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-xl border border-gray-100 gap-2">
-          <button onclick="openFileViewer('${d.url}', '${d.category} - ${m.nick}')" class="text-xs font-bold text-gray-900 hover:text-red-600 truncate text-left flex-1">
-            ${/\.pdf$/i.test(d.name) ? '📕' : '🖼️'} <b>${d.category}:</b> ${d.name}
+          <button onclick="viewMemberDocFile('${mId}', ${d.idx})" class="text-xs font-bold text-gray-900 hover:text-red-600 truncate text-left flex-1">
+            ${/\.pdf$/i.test(d.name) ? '📕' : '🖼️'} <b>${escHtml(d.category)}:</b> ${escHtml(d.name)}
           </button>
           <div class="flex items-center gap-1 shrink-0">
-            <button onclick="openFileViewer('${d.url}', '${d.category} - ${m.nick}')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
-            <a href="${d.url}" download="${d.name}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
+            <button onclick="viewMemberDocFile('${mId}', ${d.idx})" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
+            <a href="${escHtml(d.url)}" download="${escHtml(d.name)}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
             <button onclick="deleteMemberDoc('${mId}', ${d.idx})" class="px-1.5 py-1 rounded-lg bg-gray-200 text-red-600 font-bold text-[10px]">✕</button>
           </div>
         </div>
@@ -566,34 +711,41 @@ window.uploadMemberDoc = async (e, mId) => {
   const cat = document.getElementById('memDocCat').value;
   const url = await window.uploadFileOrCompress(file, 'Personal');
   const m = window.appState.members.find(x => x.id === mId);
-  m.docs = m.docs || [];
-  m.docs.push({ category: cat, name: file.name, url });
-  await window.saveState();
-  window.openMemberDocsModal(mId, activePersonDocTab);
+  if (m) {
+    m.docs = m.docs || [];
+    m.docs.push({ category: cat, name: file.name, url });
+    await window.saveState();
+    window.openMemberDocsModal(mId, activePersonDocTab);
+  }
 };
 window.deleteMemberDoc = async (mId, idx) => {
   const m = window.appState.members.find(x => x.id === mId);
-  m.docs.splice(idx, 1);
-  await window.saveState();
-  window.openMemberDocsModal(mId, activePersonDocTab);
+  if (m && m.docs) {
+    m.docs.splice(idx, 1);
+    await window.saveState();
+    window.openMemberDocsModal(mId, activePersonDocTab);
+  }
 };
 
-// ==================== HEALTH & PROPERTIES MODALS ====================
+// ==================== 5. HEALTH & PROPERTIES MODALS ====================
 window.openEditHealthModal = (mId) => {
   const m = window.appState.members.find(x => x.id === mId);
+  if (!m) return;
   window.openModal(`Edit Health — ${m.nick}`, `
-    <input id="hBlood" type="text" value="${m.blood || ''}" placeholder="Blood Type (e.g. O+)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-    <input id="hAllergy" type="text" value="${m.allergy || ''}" placeholder="Allergies (မတည့်သောဆေး)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-    <input id="hIns" type="text" value="${m.insurance || ''}" placeholder="Health Insurance (ရှိလျှင်ထည့်ပါ)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+    <input id="hBlood" type="text" value="${escHtml(m.blood || '')}" placeholder="Blood Type (e.g. O+)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+    <input id="hAllergy" type="text" value="${escHtml(m.allergy || '')}" placeholder="Allergies (မတည့်သောဆေး)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+    <input id="hIns" type="text" value="${escHtml(m.insurance || '')}" placeholder="Health Insurance (ရှိလျှင်ထည့်ပါ)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
     <button onclick="saveHealth('${mId}')" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Health Info</button>
   `);
 };
 window.saveHealth = async (mId) => {
   const m = window.appState.members.find(x => x.id === mId);
-  m.blood = document.getElementById('hBlood').value.trim();
-  m.allergy = document.getElementById('hAllergy').value.trim();
-  m.insurance = document.getElementById('hIns').value.trim();
-  await window.saveState();
+  if (m) {
+    m.blood = document.getElementById('hBlood').value.trim();
+    m.allergy = document.getElementById('hAllergy').value.trim();
+    m.insurance = document.getElementById('hIns').value.trim();
+    await window.saveState();
+  }
   window.closeModal();
 };
 
@@ -622,7 +774,7 @@ window.uploadPropertyDoc = async (e, idx) => {
   await window.saveState();
 };
 
-// ==================== VEHICLES FULL FORM & UPDATES ====================
+// ==================== 6. VEHICLES FULL FORM & UPDATES ====================
 window.openAddVehicleModal = () => {
   window.openModal('🚘 Add New Vehicle', `
     <div class="space-y-2.5">
@@ -676,6 +828,11 @@ window.saveNewVehicleFull = async () => {
   const plate = document.getElementById('vPlate').value.trim();
   if (!name && !plate) return;
 
+  const fuelType = document.getElementById('vFuelType').value;
+  const owner = document.getElementById('vOwner').value.trim() || window.currentUser?.nick || 'Family';
+  const wheelTaxDue = document.getElementById('vWheelDue').value || '';
+  const insuranceDue = document.getElementById('vInsDue').value || '';
+
   const photoFile = document.getElementById('vPhotoFile').files[0];
   const wheelFile = document.getElementById('vWheelFile').files[0];
   const insFile = document.getElementById('vInsFile').files[0];
@@ -689,12 +846,12 @@ window.saveNewVehicleFull = async () => {
     id: 'v' + Date.now(),
     name: name || plate,
     plate: plate || '-',
-    fuelType: document.getElementById('vFuelType').value,
-    owner: document.getElementById('vOwner').value.trim() || window.currentUser.nick,
+    fuelType,
+    owner,
     photo,
-    wheelTaxDue: document.getElementById('vWheelDue').value || '',
+    wheelTaxDue,
     wheelTaxUrl,
-    insuranceDue: document.getElementById('vInsDue').value || '',
+    insuranceDue,
     insuranceUrl,
     docs: [],
     logs: []
@@ -704,15 +861,16 @@ window.saveNewVehicleFull = async () => {
 
 window.openEditVehicleModal = (idx) => {
   const v = window.appState.vehicles[idx];
+  if (!v) return;
   window.openModal(`Edit Vehicle — ${v.plate}`, `
-    <input id="evName" type="text" value="${v.name}" placeholder="Car Model" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
-    <input id="evPlate" type="text" value="${v.plate}" placeholder="License Plate" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+    <input id="evName" type="text" value="${escHtml(v.name)}" placeholder="Car Model" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+    <input id="evPlate" type="text" value="${escHtml(v.plate)}" placeholder="License Plate" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
     <div class="grid grid-cols-2 gap-2">
       <select id="evFuel" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
         <option value="EV" ${v.fuelType === 'EV' ? 'selected' : ''}>⚡ EV</option>
         <option value="ICE" ${v.fuelType !== 'EV' ? 'selected' : ''}>⛽ ICE</option>
       </select>
-      <input id="evOwner" type="text" value="${v.owner || ''}" placeholder="Owner Name" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+      <input id="evOwner" type="text" value="${escHtml(v.owner || '')}" placeholder="Owner Name" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
     </div>
     <label class="block text-[11px] font-bold text-gray-600">Wheel Tax Due Date</label>
     <input id="evWheelDue" type="date" value="${v.wheelTaxDue || ''}" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
@@ -723,6 +881,7 @@ window.openEditVehicleModal = (idx) => {
 };
 window.saveEditedVehicle = async (idx) => {
   const v = window.appState.vehicles[idx];
+  if (!v) return;
   v.name = document.getElementById('evName').value.trim() || v.name;
   v.plate = document.getElementById('evPlate').value.trim() || v.plate;
   v.fuelType = document.getElementById('evFuel').value;
@@ -749,7 +908,8 @@ window.deleteVehicle = async (idx) => { window.appState.vehicles.splice(idx, 1);
 
 window.openAddVehLog = (idx) => {
   const v = window.appState.vehicles[idx];
-  const history = (v.logs || []).map(l => `<div class="text-[11px] bg-gray-50 p-2 rounded-xl flex justify-between"><span>${l.date} • ${l.note}</span><b>${Number(l.cost).toLocaleString()} Ks</b></div>`).join('');
+  if (!v) return;
+  const history = (v.logs || []).map(l => `<div class="text-[11px] bg-gray-50 p-2 rounded-xl flex justify-between"><span>${escHtml(l.date)} • ${escHtml(l.note)}</span><b>${Number(l.cost || 0).toLocaleString()} Ks</b></div>`).join('');
   window.openModal(`${v.name} — Service Logs`, `
     <div class="space-y-1.5 max-h-40 overflow-y-auto">${history || '<p class="text-gray-400">No logs yet</p>'}</div>
     <input id="vlNote" type="text" placeholder="Service Details" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
@@ -758,11 +918,12 @@ window.openAddVehLog = (idx) => {
   `);
 };
 window.saveVehLog = async (idx) => {
+  window.appState.vehicles[idx].logs = window.appState.vehicles[idx].logs || [];
   window.appState.vehicles[idx].logs.push({ date: new Date().toISOString().split('T')[0], note: document.getElementById('vlNote').value, cost: Number(document.getElementById('vlCost').value || 0) });
   await window.saveState(); window.closeModal();
 };
 
-// ==================== APPLIANCES: CREATE SPACE, AUTO CLIPART, REFERENCE PRICE + VOUCHER, BULK AIR-CON ====================
+// ==================== 7. APPLIANCES (CREATE SPACE, AUTO CLIPART, REF PRICE + VOUCHER, BULK AIR-CON) ====================
 window.openCreateSpaceModal = () => {
   window.openModal('🏠 Create New Space', `
     <p class="text-gray-600">အခန်းအမည် အသစ်ထည့်ပါ (ဥပမာ - Living Room, Kitchen, Guest Room)</p>
@@ -773,7 +934,7 @@ window.openCreateSpaceModal = () => {
 window.saveNewSpace = async () => {
   const sp = document.getElementById('inpNewSpace').value.trim();
   if (sp) {
-    window.appState.spaces = window.appState.spaces || [];
+    ensureVaultArrays();
     if (!window.appState.spaces.includes(sp)) window.appState.spaces.push(sp);
     await window.saveState();
   }
@@ -781,13 +942,14 @@ window.saveNewSpace = async () => {
 };
 
 window.openAddApplianceModal = (presetSpace = '') => {
-  const spaces = window.appState.spaces || ['Living Room', 'Master Bedroom', 'Kitchen'];
+  ensureVaultArrays();
+  const spaces = window.appState.spaces;
   window.openModal('🔌 Add Home Appliance', `
     <div class="space-y-2.5">
       <div>
         <label class="block text-[11px] font-bold text-gray-600 mb-1">1. Space (အခန်းရွေးပါ)</label>
         <select id="aSpace" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
-          ${spaces.map(s => `<option value="${s}" ${s === presetSpace ? 'selected' : ''}>🏠 ${s}</option>`).join('')}
+          ${spaces.map(s => `<option value="${escHtml(s)}" ${s === presetSpace ? 'selected' : ''}>🏠 ${escHtml(s)}</option>`).join('')}
         </select>
       </div>
       <div>
@@ -845,10 +1007,15 @@ window.saveNewApplianceFull = async () => {
   const name = document.getElementById('aName').value.trim();
   if (!name) return;
 
+  const space = document.getElementById('aSpace').value;
+  const buyDate = document.getElementById('aBuy').value || new Date().toISOString().split('T')[0];
+  const price = Number(document.getElementById('aPrice').value || 0);
+  const hasWarranty = document.getElementById('aHasWarranty').value === 'yes';
+  const warrantyEnd = hasWarranty ? (document.getElementById('aWarDate').value || '') : '';
+  const category = window.detectApplianceCategory(name);
+
   const voucherFile = document.getElementById('aVoucherFile').files[0];
   const warFile = document.getElementById('aWarFile').files[0];
-  const hasWarranty = document.getElementById('aHasWarranty').value === 'yes';
-  const category = window.detectApplianceCategory(name);
 
   window.closeModal();
   const voucherUrl = voucherFile ? await window.uploadFileOrCompress(voucherFile, 'Appliances') : '';
@@ -859,14 +1026,14 @@ window.saveNewApplianceFull = async () => {
 
   window.appState.appliances.push({
     id: 'a' + Date.now(),
-    space: document.getElementById('aSpace').value,
+    space,
     category,
     name,
-    buyDate: document.getElementById('aBuy').value || new Date().toISOString().split('T')[0],
-    price: Number(document.getElementById('aPrice').value || 0),
+    buyDate,
+    price,
     voucherUrl,
     hasWarranty,
-    warrantyEnd: hasWarranty ? (document.getElementById('aWarDate').value || '') : '',
+    warrantyEnd,
     warrantyCardUrl,
     nextMaint: category === 'Air-Con' ? next6m.toISOString().split('T')[0] : '',
     repairs: []
@@ -874,25 +1041,25 @@ window.saveNewApplianceFull = async () => {
   await window.saveState();
 };
 
-// Reference-Only Price, Voucher & Warranty Card Viewer Modal
 window.openApplianceInfoModal = (idx) => {
   const a = window.appState.appliances[idx];
+  if (!a) return;
   window.openModal(`${a.name} — Info & Voucher`, `
     <div class="bg-gray-50 rounded-2xl p-3.5 space-y-2 border border-gray-200">
-      <div class="flex justify-between"><span class="text-gray-500">Space:</span><b>${a.space}</b></div>
-      <div class="flex justify-between"><span class="text-gray-500">Type:</span><b>${a.category}</b></div>
-      <div class="flex justify-between"><span class="text-gray-500">Purchase Date:</span><b>${a.buyDate || '-'}</b></div>
+      <div class="flex justify-between"><span class="text-gray-500">Space:</span><b>${escHtml(a.space || '-')}</b></div>
+      <div class="flex justify-between"><span class="text-gray-500">Type:</span><b>${escHtml(a.category || '-')}</b></div>
+      <div class="flex justify-between"><span class="text-gray-500">Purchase Date:</span><b>${escHtml(a.buyDate || '-')}</b></div>
       <div class="flex justify-between"><span class="text-gray-500">Purchase Price (Ref Only):</span><b class="text-emerald-700">${a.price ? Number(a.price).toLocaleString() + ' Ks' : 'Not recorded'}</b></div>
-      <div class="flex justify-between"><span class="text-gray-500">Warranty:</span><b>${a.hasWarranty ? (a.warrantyEnd || 'Yes') : 'No Warranty'}</b></div>
+      <div class="flex justify-between"><span class="text-gray-500">Warranty:</span><b>${a.hasWarranty ? escHtml(a.warrantyEnd || 'Yes') : 'No Warranty'}</b></div>
     </div>
 
     <div class="grid grid-cols-2 gap-2">
       ${a.voucherUrl
-        ? `<button onclick="openFileViewer('${a.voucherUrl}', 'Voucher - ${a.name}')" class="py-2.5 rounded-xl bg-blue-600 text-white font-bold">🧾 View Voucher</button>`
+        ? `<button onclick="viewAppAsset(${idx}, 'voucher')" class="py-2.5 rounded-xl bg-blue-600 text-white font-bold">🧾 View Voucher</button>`
         : `<label class="py-2.5 rounded-xl bg-gray-100 text-gray-700 font-bold text-center cursor-pointer">+ Upload Voucher<input type="file" accept="image/*,.pdf,application/pdf" class="hidden" onchange="uploadApplianceDoc(event, ${idx}, 'voucher')" /></label>`
       }
       ${a.warrantyCardUrl
-        ? `<button onclick="openFileViewer('${a.warrantyCardUrl}', 'Warranty - ${a.name}')" class="py-2.5 rounded-xl bg-emerald-600 text-white font-bold">🛡️ View Warranty</button>`
+        ? `<button onclick="viewAppAsset(${idx}, 'warranty')" class="py-2.5 rounded-xl bg-emerald-600 text-white font-bold">🛡️ View Warranty</button>`
         : `<label class="py-2.5 rounded-xl bg-gray-100 text-gray-700 font-bold text-center cursor-pointer">+ Warranty Card<input type="file" accept="image/*,.pdf,application/pdf" class="hidden" onchange="uploadApplianceDoc(event, ${idx}, 'warranty')" /></label>`
       }
     </div>
@@ -915,7 +1082,8 @@ window.deleteAppliance = async (idx) => { window.appState.appliances.splice(idx,
 
 window.openAddRepairModal = (idx) => {
   const a = window.appState.appliances[idx];
-  const logs = (a.repairs || []).map(r => `<div class="text-[11px] bg-gray-50 p-2 rounded-xl flex justify-between"><span>${r.date} • ${r.note}</span><b>${Number(r.cost).toLocaleString()} Ks</b></div>`).join('');
+  if (!a) return;
+  const logs = (a.repairs || []).map(r => `<div class="text-[11px] bg-gray-50 p-2 rounded-xl flex justify-between"><span>${escHtml(r.date)} • ${escHtml(r.note)}</span><b>${Number(r.cost || 0).toLocaleString()} Ks</b></div>`).join('');
   window.openModal(`${a.name} — Repairs`, `
     <div class="space-y-1.5 max-h-40 overflow-y-auto">${logs || '<p class="text-gray-400">No repair history</p>'}</div>
     <input id="rNote" type="text" placeholder="Repair Description" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
@@ -924,15 +1092,17 @@ window.openAddRepairModal = (idx) => {
   `);
 };
 window.saveRepair = async (idx) => {
+  window.appState.appliances[idx].repairs = window.appState.appliances[idx].repairs || [];
   window.appState.appliances[idx].repairs.push({ date: new Date().toISOString().split('T')[0], note: document.getElementById('rNote').value, cost: Number(document.getElementById('rCost').value || 0) });
   await window.saveState(); window.closeModal();
 };
 
 // TOP BULK AIR-CON MAINTENANCE CHECKLIST MODAL
 window.openBulkAirConModal = () => {
-  const acList = (window.appState.appliances || [])
+  ensureVaultArrays();
+  const acList = window.appState.appliances
     .map((a, idx) => ({ a, idx }))
-    .filter(x => x.a.category === 'Air-Con' || /air|ac|daikin|gree|midea/i.test(x.a.name));
+    .filter(x => x.a.category === 'Air-Con' || /air|ac|daikin|gree|midea/i.test(x.a.name || ''));
 
   if (!acList.length) {
     window.openModal('❄️ Air-Con Maintenance', `<p class="text-gray-500 text-center py-4">Air-Con စာရင်း မထည့်ရသေးပါ။ + Add Appliance မှ အရင်ထည့်ပါ။</p>`);
@@ -945,8 +1115,8 @@ window.openBulkAirConModal = () => {
       ${acList.map(({ a, idx }) => `
         <label class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-2xl p-3 cursor-pointer">
           <div>
-            <p class="text-xs font-extrabold text-gray-900">${a.name}</p>
-            <p class="text-[10px] text-gray-500">🏠 ${a.space} • Due: ${a.nextMaint || 'Not set'}</p>
+            <p class="text-xs font-extrabold text-gray-900">${escHtml(a.name)}</p>
+            <p class="text-[10px] text-gray-500">🏠 ${escHtml(a.space || 'Living Room')} • Due: ${escHtml(a.nextMaint || 'Not set')}</p>
           </div>
           <input type="checkbox" value="${idx}" class="ac-maint-chk w-5 h-5 accent-red-600 rounded" />
         </label>
@@ -984,7 +1154,9 @@ window.saveBulkAirConMaintenance = async () => {
     }
   });
 
-  window.broadcastFamilyPush('❄️ Air-Con Maintenance Done', `${names.join(', ')} ကို ${window.currentUser.nick} မှ ဆေးကြောပြီးပါပြီ (Next: ${nextStr})`);
+  if (typeof window.broadcastFamilyPush === 'function') {
+    window.broadcastFamilyPush('❄️ Air-Con Maintenance Done', `${names.join(', ')} ကို ${window.currentUser?.nick || 'Admin'} မှ ဆေးကြောပြီးပါပြီ (Next: ${nextStr})`);
+  }
   await window.saveState();
   window.closeModal();
 };
