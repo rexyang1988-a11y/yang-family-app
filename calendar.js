@@ -1,21 +1,97 @@
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const HOLIDAY_COLOR = "#7C3AED"; // Dedicated Royal Purple for Myanmar Public Holidays
+let calViewYear = new Date().getFullYear();
+let calViewMonth = new Date().getMonth();
+let calSelectedDate = null;
 
-const _nowCal = new Date();
-let calViewYear = _nowCal.getFullYear();
-let calViewMonth = _nowCal.getMonth();
-let selectedCalDate = null;
+function escCalHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-function formatDateStr(y, mZero, d) { return `${y}-${pad2(mZero + 1)}-${pad2(d)}`; }
-function formatHumanDate(dObj) {
-  return `${dObj.getDate()} ${MONTH_NAMES[dObj.getMonth()].slice(0, 3)} ${dObj.getFullYear()}`;
+function getLocalToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function toIsoDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseIsoDate(str) {
+  const [y, m, d] = (str || '').split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function formatShortDate(str) {
+  const d = parseIsoDate(str);
+  return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })}`;
+}
+
+function buildExpandedCalendarItems() {
+  const today = getLocalToday();
+  const list = [];
+
+  (window.appState.events || []).forEach((ev, idx) => {
+    if (ev.type === 'birthday' || ev.type === 'anniversary') {
+      const base = parseIsoDate(ev.date);
+      [today.getFullYear(), today.getFullYear() + 1].forEach(yr => {
+        const occ = new Date(yr, base.getMonth(), base.getDate());
+        const diffDays = Math.round((occ - today) / 86400000);
+        list.push({
+          ...ev,
+          origIndex: idx,
+          occDate: toIsoDate(occ),
+          diffDays,
+          isHoliday: false
+        });
+      });
+    } else {
+      const occ = parseIsoDate(ev.date);
+      const diffDays = Math.round((occ - today) / 86400000);
+      list.push({
+        ...ev,
+        origIndex: idx,
+        occDate: ev.date,
+        diffDays,
+        isHoliday: false
+      });
+    }
+  });
+
+  (MM_HOLIDAYS || []).forEach(h => {
+    const occ = parseIsoDate(h.date);
+    const diffDays = Math.round((occ - today) / 86400000);
+    list.push({
+      id: 'mm-' + h.date,
+      origIndex: -1,
+      type: 'holiday',
+      title: h.title,
+      date: h.date,
+      occDate: h.date,
+      time: 'Myanmar Public Holiday',
+      color: '#7C3AED',
+      fam: 'ALL',
+      assignee: '',
+      diffDays,
+      isHoliday: true
+    });
+  });
+
+  return list;
 }
 
 window.shiftCalMonth = (delta) => {
   calViewMonth += delta;
   if (calViewMonth < 0) { calViewMonth = 11; calViewYear--; }
   if (calViewMonth > 11) { calViewMonth = 0; calViewYear++; }
+  calSelectedDate = null;
   window.renderCalendarPage();
 };
 
@@ -23,39 +99,179 @@ window.resetCalToToday = () => {
   const now = new Date();
   calViewYear = now.getFullYear();
   calViewMonth = now.getMonth();
-  selectedCalDate = null;
+  calSelectedDate = null;
   window.renderCalendarPage();
 };
 
-window.selectCalDate = (dateStr) => {
-  selectedCalDate = (selectedCalDate === dateStr) ? null : dateStr;
+window.selectCalDate = (iso) => {
+  calSelectedDate = (calSelectedDate === iso) ? null : iso;
   window.renderCalendarPage();
 };
 
 window.clearSelectedCalDate = () => {
-  selectedCalDate = null;
+  calSelectedDate = null;
   window.renderCalendarPage();
 };
 
-// Top Red News Ticker (Excludes Myanmar Public Holidays as requested)
-window.renderNewsTicker = () => {
-  const items = [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+window.renderCalendarPage = () => {
+  const today = getLocalToday();
+  const todayIso = toIsoDate(today);
+  const allItems = buildExpandedCalendarItems();
 
-  (window.appState.events || []).forEach(ev => {
-    if ((ev.type === 'birthday' || ev.type === 'anniversary') && ev.date) {
-      const parts = ev.date.split('-').map(Number);
-      const next = new Date(today.getFullYear(), parts[1] - 1, parts[2]);
-      if (next < today) next.setFullYear(today.getFullYear() + 1);
-      const diff = Math.round((next - today) / 86400000);
-      if (diff >= 0 && diff <= 3 && (ev.fam === window.currentUser?.fam || ev.fam === 'ALL')) {
-        items.push(`🎂 ${ev.title} (${diff === 0 ? 'Today!' : diff + ' ရက်အလို'})`);
-      }
-    } else if (ev.type === 'task' && ev.assignee) {
-      items.push(`✅ ${ev.title} — ${ev.assignee} တာဝန်ယူထားသည်`);
-    } else if (ev.type === 'event') {
-      items.push(`📅 ${ev.title} (${ev.date})`);
+  const currLabel = new Date(calViewYear, calViewMonth, 1).toLocaleString('en-US', { month: 'long' });
+  const prevLabel = new Date(calViewYear, calViewMonth - 1, 1).toLocaleString('en-US', { month: 'long' });
+  const nextLabel = new Date(calViewYear, calViewMonth + 1, 1).toLocaleString('en-US', { month: 'long' });
+
+  document.getElementById('calCurrMonthLabel').textContent = currLabel;
+  document.getElementById('calCurrYearLabel').textContent = calViewYear;
+  document.getElementById('calPrevMonthBtn').textContent = prevLabel;
+  document.getElementById('calNextMonthBtn').textContent = nextLabel;
+
+  const firstDay = new Date(calViewYear, calViewMonth, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
+  const prevMonthDays = new Date(calViewYear, calViewMonth, 0).getDate();
+
+  let gridHtml = '';
+
+  for (let i = startOffset - 1; i >= 0; i--) {
+    gridHtml += `<div class="h-11 flex flex-col items-center justify-center text-gray-300 text-xs font-medium">${prevMonthDays - i}</div>`;
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const isToday = iso === todayIso;
+    const isSelected = iso === calSelectedDate;
+    const dayItems = allItems.filter(it => it.occDate === iso);
+
+    const dots = dayItems.slice(0, 3).map(it =>
+      `<span class="w-1.5 h-1.5 rounded-full" style="background:${isToday ? '#FFFFFF' : (it.color || '#DC2626')}"></span>`
+    ).join('');
+
+    let circleCls = 'text-gray-800 hover:bg-gray-100';
+    if (isToday) circleCls = 'bg-red-600 text-white font-black shadow-md shadow-red-200';
+    else if (isSelected) circleCls = 'bg-red-50 text-red-600 font-black ring-2 ring-red-500';
+
+    gridHtml += `
+      <button onclick="selectCalDate('${iso}')" class="h-11 flex flex-col items-center justify-center rounded-2xl transition">
+        <span class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${circleCls}">${day}</span>
+        <div class="flex gap-0.5 h-1.5 mt-0.5">${dots}</div>
+      </button>
+    `;
+  }
+
+  const totalCells = startOffset + daysInMonth;
+  const trailing = (7 - (totalCells % 7)) % 7;
+  for (let t = 1; t <= trailing; t++) {
+    gridHtml += `<div class="h-11 flex flex-col items-center justify-center text-gray-300 text-xs font-medium">${t}</div>`;
+  }
+  document.getElementById('calendarGrid').innerHTML = gridHtml;
+
+  const headerEl = document.getElementById('calBannerHeader');
+  const resetBtn = document.getElementById('calResetFilterBtn');
+  let bannerItems = [];
+
+  if (calSelectedDate) {
+    headerEl.textContent = `📅 ${formatShortDate(calSelectedDate)} အစီအစဉ်များ`;
+    resetBtn.classList.remove('hidden');
+    bannerItems = allItems.filter(it => it.occDate === calSelectedDate);
+  } else {
+    headerEl.textContent = `✨ နောက် ၂ ပတ်အတွင်း (Next 14 Days)`;
+    resetBtn.classList.add('hidden');
+    bannerItems = allItems
+      .filter(it => it.diffDays >= 0 && it.diffDays <= 14)
+      .sort((a, b) => a.diffDays - b.diffDays);
+  }
+
+  const upcomingFamilyCount = allItems.filter(it => !it.isHoliday && it.diffDays >= 0 && it.diffDays <= 14).length;
+  const homeCalBadge = document.getElementById('homeCalBadge');
+  if (homeCalBadge) homeCalBadge.textContent = upcomingFamilyCount;
+
+  const isKid = window.currentUser?.role === 'kid';
+  window._lastBannerItems = bannerItems;
+
+  document.getElementById('calendarBannerList').innerHTML = bannerItems.map((it, bIdx) => {
+    const icon = it.type === 'holiday' ? '🇲🇲' : (it.type === 'birthday' ? '🎂' : (it.type === 'anniversary' ? '💍' : (it.type === 'task' ? '✅' : '📅')));
+    const dayTag = it.diffDays === 0 ? 'Today' : (it.diffDays === 1 ? 'Tomorrow' : (it.diffDays > 1 ? `In ${it.diffDays} days` : formatShortDate(it.occDate)));
+    const locLine = it.locationName ? ` • 📍 ${escCalHtml(it.locationName)}` : '';
+
+    return `
+      <div onclick="openCalendarItemDetails(${bIdx})" class="rounded-3xl p-4 text-white shadow-sm cursor-pointer active:scale-[0.99] transition" style="background:${it.color || '#DC2626'}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-white/80">${formatShortDate(it.occDate)} • ${dayTag}</span>
+            </div>
+            <h4 class="font-extrabold text-sm mt-1 leading-snug">${icon} ${escCalHtml(it.title)}</h4>
+            <p class="text-[11px] text-white/90 mt-1">${escCalHtml(it.time || 'All Day')}${it.fam && it.fam !== 'ALL' ? ` • ${escCalHtml(it.fam)}` : ''}${locLine}</p>
+          </div>
+          ${(!isKid && !it.isHoliday && it.origIndex >= 0)
+            ? `<button onclick="event.stopPropagation(); deleteEvent(${it.origIndex})" class="w-7 h-7 rounded-full bg-black/20 hover:bg-black/35 text-white text-xs flex items-center justify-center shrink-0">✕</button>`
+            : '<span class="text-white/75 text-xs font-bold shrink-0">›</span>'}
+        </div>
+
+        ${it.type === 'task' ? `
+          <div class="mt-3 pt-2.5 border-t border-white/20 flex items-center justify-between" onclick="event.stopPropagation()">
+            ${it.assignee
+              ? `<span class="text-[11px] font-bold bg-black/25 px-3 py-1 rounded-full">✓ ငါကြိုမယ်: ${escCalHtml(it.assignee)}</span>`
+              : `<span class="text-[11px] text-white/80">တာဝန်ယူမည့်သူ မရှိသေးပါ</span>`}
+            ${!isKid ? `<button onclick="claimTask(${it.origIndex})" class="text-[11px] font-extrabold bg-white text-gray-900 px-3 py-1 rounded-full shadow-xs">${it.assignee ? 'Change' : '✓ ငါကြိုမယ်'}</button>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('') || `
+    <div class="bg-white border border-gray-200 rounded-3xl p-6 text-center">
+      <p class="text-xs font-semibold text-gray-500">${calSelectedDate ? 'ဤရက်တွင် အစီအစဉ် မရှိပါ' : 'နောက် ၂ ပတ်အတွင်း ပွဲနှင့် မွေးနေ့ မရှိသေးပါ'}</p>
+    </div>
+  `;
+};
+
+window.openCalendarItemDetails = (bIdx) => {
+  const it = window._lastBannerItems?.[bIdx];
+  if (!it) return;
+  const icon = it.type === 'holiday' ? '🇲🇲' : (it.type === 'birthday' ? '🎂' : (it.type === 'anniversary' ? '💍' : (it.type === 'task' ? '✅' : '📅')));
+  const isKid = window.currentUser?.role === 'kid';
+  const hasMap = Boolean(it.locationUrl && it.locationUrl.trim());
+  const mapQueryUrl = hasMap ? it.locationUrl.trim() : (it.locationName ? `https://maps.google.com/?q=${encodeURIComponent(it.locationName)}` : '');
+
+  window.openModal(`${icon} Event Details`, `
+    <div class="rounded-2xl p-4 text-white space-y-1.5" style="background:${it.color || '#DC2626'}">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-white/80">${escCalHtml(it.type)}</span>
+      <h4 class="text-base font-black leading-snug">${escCalHtml(it.title)}</h4>
+      <p class="text-xs text-white/90">📅 ${formatShortDate(it.occDate)} (${escCalHtml(it.occDate)}) • ⏰ ${escCalHtml(it.time || 'All Day')}</p>
+    </div>
+
+    <div class="bg-gray-50 rounded-2xl p-3.5 space-y-2 border border-gray-200">
+      <div class="flex justify-between"><span class="text-gray-500">Family:</span><b>${escCalHtml(it.fam || 'ALL')}</b></div>
+      ${it.assignee ? `<div class="flex justify-between"><span class="text-gray-500">Assigned To:</span><b class="text-emerald-700">${escCalHtml(it.assignee)}</b></div>` : ''}
+      ${it.locationName ? `<div class="flex justify-between"><span class="text-gray-500">📍 Location:</span><b>${escCalHtml(it.locationName)}</b></div>` : ''}
+    </div>
+
+    ${mapQueryUrl ? `
+      <a href="${escCalHtml(mapQueryUrl)}" target="_blank" rel="noopener noreferrer" class="w-full py-3 rounded-xl bg-blue-600 text-white font-extrabold flex items-center justify-center gap-1.5 shadow-xs">
+        📍 Open Location in Google Maps
+      </a>
+    ` : ''}
+
+    ${(!isKid && !it.isHoliday && it.origIndex >= 0) ? `
+      <button onclick="closeModal(); deleteEvent(${it.origIndex})" class="w-full py-2.5 rounded-xl bg-red-50 text-red-600 font-bold">🗑️ Delete Event</button>
+    ` : ''}
+  `);
+};
+
+window.renderNewsTicker = () => {
+  const allItems = buildExpandedCalendarItems();
+  const userFam = window.currentUser?.fam || 'FAM-04';
+  const items = [];
+
+  allItems.forEach(it => {
+    if (it.isHoliday) return;
+    if ((it.type === 'birthday' || it.type === 'anniversary') && (it.fam === userFam || it.fam === 'FAM-01' || it.fam === 'ALL')) {
+      if (it.diffDays === 0) items.push(`🎂 ယနေ့သည် ${it.title} ဖြစ်ပါသည်!`);
+      else if (it.diffDays > 0 && it.diffDays <= 3) items.push(`🎂 နောက် ${it.diffDays} ရက်ဆိုလျှင် ${it.title} ရောက်ပါမည်`);
+    } else if ((it.type === 'event' || it.type === 'task') && it.diffDays >= 0 && it.diffDays <= 7) {
+      items.push(`📅 ${it.title} (${it.occDate})${it.locationName ? ' @ ' + it.locationName : ''}${it.assignee ? ' • ငါကြိုမယ်: ' + it.assignee : ''}`);
     }
   });
 
@@ -63,289 +279,46 @@ window.renderNewsTicker = () => {
   document.getElementById('newsTickerText').textContent = items.join("   •   ") + "   •   ";
 };
 
-function getDotsForCalendarCell(y, mZero, d) {
-  const cellStr = formatDateStr(y, mZero, d);
-  const colors = [];
-
-  (window.appState.events || []).forEach(ev => {
-    if (!ev.date) return;
-    const parts = ev.date.split('-').map(Number);
-    const isExact = ev.date === cellStr;
-    const isAnnual = (ev.type === 'birthday' || ev.type === 'anniversary') && (parts[1] - 1) === mZero && parts[2] === d;
-    if (isExact || isAnnual) colors.push(ev.color || '#DC2626');
-  });
-
-  MM_HOLIDAYS.forEach(h => {
-    if (h.date === cellStr) colors.push(HOLIDAY_COLOR);
-  });
-
-  return colors;
-}
-
-function getUpcomingTwoWeekItems() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const list = [];
-
-  (window.appState.events || []).forEach((ev, idx) => {
-    if (!ev.date) return;
-    const parts = ev.date.split('-').map(Number);
-    if (parts.length !== 3) return;
-    let occ;
-    if (ev.type === 'birthday' || ev.type === 'anniversary') {
-      occ = new Date(today.getFullYear(), parts[1] - 1, parts[2]);
-      if (occ < today) occ.setFullYear(today.getFullYear() + 1);
-    } else {
-      occ = new Date(parts[0], parts[1] - 1, parts[2]);
-    }
-    const diffDays = Math.round((occ - today) / 86400000);
-    if (diffDays >= 0 && diffDays <= 14) {
-      list.push({ isHoliday: false, ev, idx, occ, diffDays });
-    }
-  });
-
-  MM_HOLIDAYS.forEach(h => {
-    const parts = h.date.split('-').map(Number);
-    const occ = new Date(parts[0], parts[1] - 1, parts[2]);
-    const diffDays = Math.round((occ - today) / 86400000);
-    if (diffDays >= 0 && diffDays <= 14) {
-      list.push({
-        isHoliday: true,
-        ev: { type: 'holiday', title: h.title, date: h.date, color: HOLIDAY_COLOR, fam: 'ALL' },
-        idx: -1,
-        occ,
-        diffDays
-      });
-    }
-  });
-
-  list.sort((a, b) => a.diffDays - b.diffDays);
-  return list;
-}
-
-function renderAvatarStack(famCode) {
-  let pool = window.appState.members || [];
-  if (famCode && famCode !== 'ALL') {
-    const famMembers = pool.filter(m => m.fam === famCode);
-    if (famMembers.length) pool = famMembers;
-  }
-  const shown = pool.slice(0, 3);
-  const extra = pool.length - shown.length;
-  const bgPalette = ['bg-amber-500', 'bg-emerald-500', 'bg-sky-500'];
-
-  const circles = shown.map((m, i) => m.avatar
-    ? `<img src="${m.avatar}" class="w-6 h-6 rounded-full object-cover ring-2 ring-white -ml-1.5 first:ml-0" />`
-    : `<span class="w-6 h-6 rounded-full ${bgPalette[i % bgPalette.length]} text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white -ml-1.5 first:ml-0">${(m.nick || 'Y')[0]}</span>`
-  ).join('');
-
-  const plusBadge = extra > 0
-    ? `<span class="w-6 h-6 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white -ml-1.5">+${extra}</span>`
-    : '';
-
-  return `<div class="flex items-center justify-end">${circles}${plusBadge}</div>`;
-}
-
-window.renderCalendarPage = () => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayStr = formatDateStr(today.getFullYear(), today.getMonth(), today.getDate());
-
-  const prevM = (calViewMonth + 11) % 12;
-  const nextM = (calViewMonth + 1) % 12;
-  document.getElementById('calPrevMonthBtn').textContent = MONTH_NAMES[prevM];
-  document.getElementById('calCurrMonthLabel').textContent = MONTH_NAMES[calViewMonth];
-  document.getElementById('calCurrYearLabel').textContent = calViewYear !== today.getFullYear() ? calViewYear : '';
-  document.getElementById('calNextMonthBtn').textContent = MONTH_NAMES[nextM];
-
-  const firstWeekday = new Date(calViewYear, calViewMonth, 1).getDay();
-  const startOffset = (firstWeekday + 6) % 7;
-  const daysInCurr = new Date(calViewYear, calViewMonth + 1, 0).getDate();
-  const daysInPrev = new Date(calViewYear, calViewMonth, 0).getDate();
-
-  let cellsHtml = '';
-  for (let i = startOffset - 1; i >= 0; i--) {
-    cellsHtml += `
-      <div class="flex flex-col items-center justify-center py-1.5">
-        <span class="h-3"></span>
-        <span class="w-9 h-9 flex items-center justify-center text-xs font-semibold text-gray-300">${daysInPrev - i}</span>
-        <span class="h-1.5"></span>
-      </div>`;
-  }
-
-  for (let d = 1; d <= daysInCurr; d++) {
-    const cellStr = formatDateStr(calViewYear, calViewMonth, d);
-    const isToday = cellStr === todayStr;
-    const isSelected = cellStr === selectedCalDate;
-    const dotColors = getDotsForCalendarCell(calViewYear, calViewMonth, d);
-
-    let boxClass = "w-9 h-9 rounded-xl flex items-center justify-center text-xs font-extrabold transition ";
-    if (isToday) boxClass += "bg-red-600 text-white shadow-md shadow-red-200";
-    else if (isSelected) boxClass += "bg-red-50 text-red-600 ring-2 ring-red-600";
-    else boxClass += "text-gray-800 hover:bg-gray-100";
-
-    const dotsHtml = dotColors.slice(0, 3).map(c =>
-      `<span class="w-1.5 h-1.5 rounded-full" style="background-color:${c}"></span>`
-    ).join('');
-
-    cellsHtml += `
-      <button onclick="selectCalDate('${cellStr}')" class="flex flex-col items-center justify-center py-1 focus:outline-none">
-        <span class="h-3 text-[8px] font-extrabold text-red-600 leading-none">${isToday ? 'Today' : ''}</span>
-        <span class="${boxClass}">${d}</span>
-        <span class="h-1.5 flex items-center justify-center gap-0.5 mt-0.5">${dotsHtml}</span>
-      </button>`;
-  }
-
-  const totalCells = startOffset + daysInCurr;
-  const trailingCount = (7 - (totalCells % 7)) % 7;
-  for (let t = 1; t <= trailingCount; t++) {
-    cellsHtml += `
-      <div class="flex flex-col items-center justify-center py-1.5">
-        <span class="h-3"></span>
-        <span class="w-9 h-9 flex items-center justify-center text-xs font-semibold text-gray-300">${t}</span>
-        <span class="h-1.5"></span>
-      </div>`;
-  }
-  document.getElementById('calendarGrid').innerHTML = cellsHtml;
-
-  const upcoming2Weeks = getUpcomingTwoWeekItems();
-  document.getElementById('homeCalBadge').textContent = upcoming2Weeks.length;
-
-  let displayItems = [];
-  const headerEl = document.getElementById('calBannerHeader');
-  const resetBtn = document.getElementById('calResetFilterBtn');
-
-  if (selectedCalDate) {
-    const sp = selectedCalDate.split('-').map(Number);
-    const selObj = new Date(sp[0], sp[1] - 1, sp[2]);
-    headerEl.textContent = `📅 ${formatHumanDate(selObj)} အစီအစဉ်များ`;
-    resetBtn.classList.remove('hidden');
-
-    (window.appState.events || []).forEach((ev, idx) => {
-      if (!ev.date) return;
-      const parts = ev.date.split('-').map(Number);
-      const matchExact = ev.date === selectedCalDate;
-      const matchAnnual = (ev.type === 'birthday' || ev.type === 'anniversary') && (parts[1] - 1) === (sp[1] - 1) && parts[2] === sp[2];
-      if (matchExact || matchAnnual) {
-        displayItems.push({ isHoliday: false, ev, idx, occ: selObj, diffDays: Math.round((selObj - today) / 86400000) });
-      }
-    });
-    MM_HOLIDAYS.forEach(h => {
-      if (h.date === selectedCalDate) {
-        displayItems.push({
-          isHoliday: true,
-          ev: { type: 'holiday', title: h.title, date: h.date, color: HOLIDAY_COLOR, fam: 'ALL' },
-          idx: -1, occ: selObj, diffDays: Math.round((selObj - today) / 86400000)
-        });
-      }
-    });
-  } else {
-    headerEl.textContent = `✨ နောက် ၂ ပတ်အတွင်း (${upcoming2Weeks.length})`;
-    resetBtn.classList.add('hidden');
-    displayItems = upcoming2Weeks;
-  }
-
-  const isKid = window.currentUser?.role === 'kid';
-  document.getElementById('calendarBannerList').innerHTML = displayItems.map(({ isHoliday, ev, idx, occ, diffDays }) => {
-    const typeMeta = {
-      holiday: { icon: '🇲🇲', label: 'Myanmar Public Holiday', tint: '#F3E8FF' },
-      birthday: { icon: '🎂', label: 'Birthday', tint: '#FEF2F2' },
-      anniversary: { icon: '💍', label: 'Anniversary', tint: '#FDF2F8' },
-      task: { icon: '✅', label: 'Family Task', tint: '#EFF6FF' },
-      event: { icon: '📅', label: 'Family Event', tint: '#FEF2F2' }
-    }[ev.type] || { icon: '📅', label: 'Event', tint: '#FEF2F2' };
-
-    const pillColor = isHoliday ? HOLIDAY_COLOR : (ev.color || '#DC2626');
-    let countdownText = formatHumanDate(occ);
-    if (diffDays === 0) countdownText += ' • Today!';
-    else if (diffDays === 1) countdownText += ' • မနက်ဖြန်';
-    else if (diffDays > 1) countdownText += ` • ${diffDays} ရက်အလို`;
-    if (ev.time) countdownText += ` • ${ev.time}`;
-
-    const famLabel = isHoliday
-      ? 'Official Public Holiday'
-      : (ev.fam && ev.fam !== 'ALL' ? (window.appState.families[ev.fam]?.name || ev.fam) : 'All Families');
-
-    return `
-      <div class="bg-white rounded-3xl p-3.5 border ${isHoliday ? 'border-purple-100' : 'border-gray-100'} shadow-xs flex items-center justify-between gap-3">
-        <div class="flex items-center gap-3 min-w-0 flex-1">
-          <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0" style="background-color:${typeMeta.tint}">
-            ${typeMeta.icon}
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-1">
-              <h4 class="text-sm font-extrabold text-gray-900 truncate">${ev.title}</h4>
-              ${(!isKid && !isHoliday) ? `<button onclick="deleteEvent(${idx})" class="text-gray-300 hover:text-red-600 text-xs font-bold px-1 shrink-0">✕</button>` : ''}
-            </div>
-            <p class="text-[11px] text-gray-400 font-medium truncate mt-0.5">${typeMeta.label} • ${famLabel}</p>
-            <div class="mt-2 flex flex-wrap items-center gap-1.5">
-              <span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-bold text-white leading-none" style="background-color:${pillColor}">
-                ${countdownText}
-              </span>
-              ${ev.assignee ? `<span class="inline-block px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 leading-none">✓ ${ev.assignee}</span>` : ''}
-            </div>
-          </div>
-        </div>
-        ${!isHoliday ? `
-          <div class="flex flex-col items-end justify-between gap-2 shrink-0">
-            ${renderAvatarStack(ev.fam)}
-            ${ev.type === 'task' ? `
-              <button onclick="claimTask(${idx})" class="px-2.5 py-1 rounded-full ${ev.assignee === window.currentUser.nick ? 'bg-gray-200 text-gray-700' : 'bg-red-50 text-red-600'} text-[10px] font-extrabold">
-                ${ev.assignee === window.currentUser.nick ? 'Undo' : '✓ ငါလုပ်မယ်'}
-              </button>
-            ` : ''}
-          </div>
-        ` : ''}
-      </div>`;
-  }).join('') || `
-    <div class="bg-white rounded-3xl p-6 text-center border border-gray-100">
-      <p class="text-xs font-bold text-gray-500">${selectedCalDate ? 'ဤနေ့တွင် အစီအစဉ် မရှိသေးပါ' : 'နောက် ၂ ပတ်အတွင်း Birthday, Anni, Holiday နှင့် Event မရှိသေးပါ'}</p>
-      ${!isKid ? `<button onclick="openEventModal()" class="mt-2.5 px-4 py-1.5 rounded-full bg-red-50 text-red-600 text-[11px] font-extrabold">+ Add new Event</button>` : ''}
-    </div>`;
-};
-
-window.claimTask = async (idx) => {
-  const ev = window.appState.events[idx];
-  if (ev.assignee === window.currentUser.nick) ev.assignee = '';
-  else {
-    ev.assignee = window.currentUser.nick;
-    window.broadcastFamilyPush('Task Claimed', `${ev.title} ကို ${window.currentUser.nick} မှ တာဝန်ယူလိုက်ပါပြီ`);
-  }
-  await window.saveState();
-};
-
-window.deleteEvent = async (idx) => {
-  window.appState.events.splice(idx, 1);
-  await window.saveState();
-};
-
 window.openEventModal = () => {
-  const colors = ['#DC2626', '#2563EB', '#059669', '#D97706', '#DB2777'];
-  const defaultDate = selectedCalDate || formatDateStr(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
-  window.openModal('Add new Event / Birthday / Anni', `
-    <select id="evType" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
-      <option value="birthday">🎂 Birthday (မွေးနေ့)</option>
-      <option value="anniversary">💍 Wedding Anniversary</option>
-      <option value="event">📅 Family Event</option>
-      <option value="task">✅ Family Task (ကြိုပို့/တာဝန်)</option>
-    </select>
-    <input id="evTitle" type="text" placeholder="ဥပမာ - Rex's Birthday / Family Dinner" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-    <input id="evDate" type="date" value="${defaultDate}" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-    <input id="evTime" type="text" placeholder="အချိန် (Optional - ဥပမာ 06:00 PM - 08:00 PM)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-    <select id="evFam" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
-      <option value="ALL">All Families (မိသားစုအားလုံး)</option>
-      <option value="FAM-01">FAM-01 (Grandparents)</option>
-      <option value="FAM-02">FAM-02 (Eddie & Sandar)</option>
-      <option value="FAM-03">FAM-03 (Chris & Kate)</option>
-      <option value="FAM-04">FAM-04 (Rex & Mwee)</option>
-    </select>
-    <div>
-      <p class="text-[11px] font-bold text-gray-500 mb-1.5">Banner Pill Color:</p>
-      <div class="flex gap-2">
-        ${colors.map(c => `<button type="button" onclick="document.getElementById('evColor').value='${c}'" class="w-7 h-7 rounded-full border-2 border-white shadow" style="background:${c}"></button>`).join('')}
+  if (window.currentUser?.role === 'kid') return;
+  const defaultDate = calSelectedDate || toIsoDate(getLocalToday());
+  window.openModal('Add Family Event / Birthday', `
+    <div class="space-y-2.5">
+      <select id="evType" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
+        <option value="event">📅 Family Event (မိသားစုပွဲ)</option>
+        <option value="birthday">🎂 Birthday (မွေးနေ့)</option>
+        <option value="anniversary">💍 Anniversary (နှစ်ပတ်လည်)</option>
+        <option value="task">✅ Task / Pickup (ငါကြိုမယ်)</option>
+      </select>
+      <input id="evTitle" type="text" placeholder="ခေါင်းစဉ် (ဥပမာ - Family Dinner / Grandma Birthday)" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="evDate" type="date" value="${defaultDate}" class="border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
+        <input id="evTime" type="text" placeholder="06:30 PM" class="border border-gray-300 rounded-xl p-2.5 text-xs font-bold" />
       </div>
-      <input id="evColor" type="hidden" value="#DC2626" />
+
+      <div class="bg-blue-50/70 border border-blue-100 rounded-2xl p-3 space-y-2">
+        <p class="text-[11px] font-extrabold text-blue-700">📍 Location (Optional)</p>
+        <input id="evLocName" type="text" placeholder="Location Name (ဥပမာ - Bahan Home / Lotteria)" class="w-full bg-white border border-gray-300 rounded-xl p-2 text-xs font-bold" />
+        <input id="evLocUrl" type="url" placeholder="Google Maps Link (https://maps.google.com/...)" class="w-full bg-white border border-gray-300 rounded-xl p-2 text-xs" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <select id="evFam" class="border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
+          <option value="ALL">All Families</option>
+          <option value="FAM-01">FAM-01 (Grandparents)</option>
+          <option value="FAM-02">FAM-02 (Eddie & Sandar)</option>
+          <option value="FAM-03">FAM-03 (Chris & Kate)</option>
+          <option value="FAM-04">FAM-04 (Rex & Mwee)</option>
+        </select>
+        <select id="evColor" class="border border-gray-300 rounded-xl p-2.5 text-xs font-bold">
+          <option value="#DC2626">🔴 Red Card</option>
+          <option value="#2563EB">🔵 Blue Card</option>
+          <option value="#059669">🟢 Green Card</option>
+          <option value="#D97706">🟠 Amber Card</option>
+        </select>
+      </div>
+      <button onclick="saveNewEvent()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save Event</button>
     </div>
-    <button onclick="saveNewEvent()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save to Calendar</button>
   `);
 };
 
@@ -353,16 +326,37 @@ window.saveNewEvent = async () => {
   const title = document.getElementById('evTitle').value.trim();
   const date = document.getElementById('evDate').value;
   if (!title || !date) return;
+  const locationName = document.getElementById('evLocName').value.trim();
+  const locationUrl = document.getElementById('evLocUrl').value.trim();
+
   window.appState.events.push({
     id: 'e' + Date.now(),
     type: document.getElementById('evType').value,
     title,
     date,
-    time: (document.getElementById('evTime').value || '').trim(),
+    time: document.getElementById('evTime').value.trim() || 'All Day',
+    locationName,
+    locationUrl,
     fam: document.getElementById('evFam').value,
     color: document.getElementById('evColor').value,
     assignee: ''
   });
+  const d = parseIsoDate(date);
+  calViewYear = d.getFullYear();
+  calViewMonth = d.getMonth();
   await window.saveState();
   window.closeModal();
+};
+
+window.claimTask = async (idx) => {
+  if (idx < 0 || !window.appState.events[idx]) return;
+  window.appState.events[idx].assignee = window.currentUser.nick;
+  window.broadcastFamilyPush('ငါကြိုမယ် (Task Claimed)', `${window.currentUser.nick} မှ "${window.appState.events[idx].title}" ကို တာဝန်ယူလိုက်ပါပြီ`);
+  await window.saveState();
+};
+
+window.deleteEvent = async (idx) => {
+  if (idx < 0) return;
+  window.appState.events.splice(idx, 1);
+  await window.saveState();
 };
