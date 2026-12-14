@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="楊家 Family" />
   <title>楊家 YANG FAMILY — Digital Vault & Management</title>
-  <link rel="manifest" href="./manifest.json?v=10" />
+  <link rel="manifest" href="./manifest.json?v=12" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Cg fill='%23FFFFFF'%3E%3Crect x='118' y='152' width='108' height='22' rx='6'/%3E%3Crect x='161' y='104' width='22' height='304' rx='6'/%3E%3Crect x='122' y='198' width='20' height='190' rx='6'/%3E%3Crect x='202' y='198' width='20' height='190' rx='6'/%3E%3Crect x='254' y='110' width='134' height='104' rx='12' fill='none' stroke='%23FFFFFF' stroke-width='22'/%3E%3Crect x='262' y='152' width='118' height='20'/%3E%3Crect x='244' y='242' width='154' height='22' rx='6'/%3E%3Cpath d='M286 260 L248 398 L272 398 L310 260 Z'/%3E%3Cpath d='M332 260 L294 398 L318 398 L356 260 Z'/%3E%3Cpath d='M364 252 L392 252 L392 372 C392 392 380 402 358 402 L342 402 L342 380 L356 380 C366 380 370 375 370 364 L370 252 Z'/%3E%3C/g%3E%3C/svg%3E" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -366,17 +366,20 @@
         </div>
       </section>
 
-      <!-- ==================== PAGE: FAMILY CHAT (PUSH-TO-TALK + INDEPENDENT SCROLL) ==================== -->
+      <!-- ==================== PAGE: FAMILY CHAT (WITH PHOTOS & LINKS GALLERY ICONS) ==================== -->
       <section id="page-chat" class="page-view hidden flex-1 min-h-0 flex flex-col overflow-hidden bg-gray-50">
-        <div class="shrink-0 px-4 py-2.5 border-b border-gray-100 flex items-center justify-between bg-white">
-          <div class="flex items-center gap-2">
-            <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold">‹</button>
-            <div>
-              <h2 class="text-sm font-extrabold text-gray-900">楊家 Family Chat</h2>
+        <div class="shrink-0 px-4 py-2.5 border-b border-gray-100 flex items-center justify-between bg-white gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold shrink-0">‹</button>
+            <div class="min-w-0">
+              <h2 class="text-sm font-extrabold text-gray-900 truncate">楊家 Family Chat</h2>
               <p class="text-[10px] text-emerald-600 font-semibold">● 11 Members Connected</p>
             </div>
           </div>
-          <span class="text-[10px] text-gray-400">Hold 🎤 to Talk</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="openChatMediaGallery()" class="w-8 h-8 rounded-full bg-red-50 text-red-600 flex items-center justify-center text-sm font-bold" title="Shared Photos">🖼️</button>
+            <button type="button" onclick="openChatLinksModal()" class="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-sm font-bold" title="Shared Links">🔗</button>
+          </div>
         </div>
 
         <div id="chatMessages" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2.5 bg-gray-50"></div>
@@ -390,14 +393,13 @@
           <button onclick="cancelVoiceRec()" class="text-xs bg-black/25 font-bold px-2.5 py-1 rounded-full">Cancel</button>
         </div>
 
-        <!-- Bottom Chat Bar: Photo + Text Input + Dynamic Mic (Push-to-Talk) / Send Button -->
+        <!-- Bottom Chat Bar -->
         <div class="shrink-0 p-2.5 bg-white border-t border-gray-200 flex items-center gap-2">
           <label class="w-9 h-9 rounded-full bg-red-50 text-red-600 flex items-center justify-center text-base cursor-pointer shrink-0">
             📷<input type="file" accept="image/*" class="hidden" onchange="sendChatPhoto(event)" />
           </label>
           <input id="chatInput" type="text" onfocus="updateChatActionBtn()" oninput="updateChatActionBtn()" onblur="setTimeout(updateChatActionBtn, 160)" placeholder="စာရိုက်ရန် သို့မဟုတ် 🎤 ဖိပြောရန်..." class="flex-1 bg-gray-100 rounded-full px-4 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-red-500" onkeydown="if(event.key==='Enter') sendChatText()" />
 
-          <!-- Default: Push-to-Talk Mic Button (Hold to Talk, Release to Send) -->
           <button id="chatMicBtn" type="button"
             ontouchstart="startPushToTalk(event)"
             ontouchend="endPushToTalk(event)"
@@ -410,7 +412,6 @@
             class="w-10 h-10 rounded-full bg-red-600 text-white flex items-center justify-center text-base shadow-sm shrink-0 transition-transform"
             title="Hold to Talk">🎤</button>
 
-          <!-- Appears automatically when user taps input to type text -->
           <button id="chatSendBtn" type="button" onclick="sendChatText()" class="hidden w-10 h-10 rounded-full bg-red-600 text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">➤</button>
         </div>
       </section>
@@ -483,11 +484,11 @@
     </div>
   </div>
 
-  <!-- MODULAR SCRIPT FILES (v=10) -->
-  <script src="./data.js?v=10"></script>
-  <script src="./calendar.js?v=10"></script>
-  <script src="./vault.js?v=10"></script>
-  <script src="./chat-sos.js?v=10"></script>
-  <script type="module" src="./firebase-sync.js?v=10"></script>
+  <!-- MODULAR SCRIPT FILES (v=12) -->
+  <script src="./data.js?v=12"></script>
+  <script src="./calendar.js?v=12"></script>
+  <script src="./vault.js?v=12"></script>
+  <script src="./chat-sos.js?v=12"></script>
+  <script type="module" src="./firebase-sync.js?v=12"></script>
 </body>
 </html>
