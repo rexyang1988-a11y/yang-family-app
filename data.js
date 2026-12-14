@@ -316,9 +316,11 @@ window.openModal = (title, html) => {
 };
 window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
 
-// ==================== iOS SAFARI COMPATIBLE PDF & PHOTO VIEWER + DOWNLOAD ====================
 window.triggerDirectDownload = (url, fileName = 'Yang_Family_File') => {
-  if (!url || url === '#') return;
+  if (!url || url === '#' || url === 'undefined') {
+    window.showPushBanner('⚠️ ဖိုင်လင့်ခ် မရှိသေးပါ', 'Settings ထဲတွင် Apps Script URL စစ်ဆေးပြီး ဤဖိုင်ကို ဖျက်၍ ပြန်တင်ပေးပါ');
+    return;
+  }
   const driveId = window.extractDriveFileId(url);
   if (url.startsWith('data:')) {
     const a = document.createElement('a');
@@ -330,30 +332,28 @@ window.triggerDirectDownload = (url, fileName = 'Yang_Family_File') => {
     return;
   }
   const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
-  window.open(dlUrl, '_blank', 'noopener,noreferrer');
+  window.location.assign(dlUrl);
 };
 
 window.openFileViewer = (url, title = 'Document / Photo') => {
-  if (!url || url === '#') return;
+  if (!url || url === '#' || url === 'undefined') {
+    window.showPushBanner('⚠️ ဖိုင်လင့်ခ် မရှိသေးပါ', 'Settings ထဲတွင် Apps Script URL စစ်ဆေးပြီး ဤဖိုင်ကို ဖျက်၍ ပြန်တင်ပေးပါ');
+    return;
+  }
   const driveId = window.extractDriveFileId(url);
   const isPdf = /\.pdf$/i.test(title) || /\.pdf$/i.test(url) || url.startsWith('data:application/pdf') || /\/file\/d\//.test(url);
 
   if (isPdf) {
-    // Use Google Docs gview + Drive preview so iPhone Safari PWA renders PDF reliably
-    const rawDriveFile = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
-    const gviewSrc = driveId
-      ? `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawDriveFile)}`
-      : url;
+    const previewSrc = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : url;
     const driveViewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/view` : url;
     const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
 
     window.openModal(`📕 ${title}`, `
       <div class="bg-gray-100 rounded-2xl overflow-hidden border border-gray-200 h-[56dvh] relative">
-        <iframe src="${gviewSrc}" class="w-full h-full border-0"></iframe>
+        <iframe src="${previewSrc}" class="w-full h-full border-0" allow="autoplay"></iframe>
       </div>
-      <p class="text-[10px] text-gray-500 text-center">PDF စာမျက်နှာ မပေါ်ပါက အောက်ပါ <b>Open PDF</b> သို့မဟုတ် <b>Download PDF</b> ကို နှိပ်ဖွင့်ပါ</p>
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <a href="${driveViewUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-900 text-white font-bold text-center">↗ Open PDF</a>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="${driveViewUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-900 text-white font-bold text-center">↗ Open Safari</a>
         <a href="${dlUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download PDF</a>
       </div>
     `);
@@ -371,7 +371,6 @@ window.openFileViewer = (url, title = 'Document / Photo') => {
     `);
   }
 };
-
 window.showPushBanner = (title, body) => {
   document.getElementById('pushTitle').textContent = title;
   document.getElementById('pushBody').textContent = body;
