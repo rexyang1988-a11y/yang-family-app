@@ -38,7 +38,7 @@ onSnapshot(stateRef, async (snap) => {
   badge.textContent = "● Live Synced";
   badge.className = "text-[10px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
   if (snap.exists()) {
-    window.appState = { ...window.appState, ...snap.data() };
+    window.appState = window.sanitizeAppStateUrls({ ...window.appState, ...snap.data() });
     try { localStorage.setItem('yang_cached_state', JSON.stringify(window.appState)); } catch (e) {}
     if (window.currentUser) {
       const updatedMe = window.appState.members.find(m => m.id === window.currentUser.id);
@@ -54,7 +54,7 @@ let chatUnsub = null;
 let locUnsub = null;
 window._fbSubscribeRealtime = () => {
   if (!chatUnsub) {
-    const q = query(collection(db, "messages"), orderBy("ts", "asc"), limit(60));
+    const q = query(collection(db, "messages"), orderBy("ts", "asc"), limit(80));
     chatUnsub = onSnapshot(q, (snap) => {
       const list = [];
       snap.forEach(d => list.push(d.data()));
@@ -83,33 +83,43 @@ isSupported().then(ok => {
     onMessage(messaging, (payload) => {
       window.showPushBanner(payload.notification?.title || '楊家 Family', payload.notification?.body || 'New alert');
     });
+    if (window.currentUser && 'Notification' in window && Notification.permission === 'granted') {
+      window._fbEnablePush(true);
+    }
   }
 });
 
-window._fbEnablePush = async () => {
+window._fbEnablePush = async (silent = false) => {
   if (!('Notification' in window)) {
-    window.showPushBanner('Browser Notice', 'Safari မှ Add to Home Screen လုပ်ပြီး ဖွင့်ပါ');
+    if (!silent) window.showPushBanner('Browser Notice', 'Safari မှ Add to Home Screen လုပ်ပြီး ဖွင့်ပါ');
     return;
   }
-  const perm = await Notification.requestPermission();
-  if (perm === 'granted' && messaging) {
+  const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (window.syncBellIndicator) window.syncBellIndicator();
+
+  if (perm === 'granted') {
     try {
+      if (!messaging && await isSupported()) messaging = getMessaging(app);
       const reg = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
-      const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-      if (token && window.currentUser) {
-        await setDoc(doc(db, "fcmTokens", window.currentUser.id), {
-          memberId: window.currentUser.id,
-          name: window.currentUser.nick,
-          token,
-          updatedAt: serverTimestamp()
-        });
-        document.getElementById('notiDot').classList.replace('bg-red-600', 'bg-emerald-500');
-        window.showPushBanner('Push Notifications Enabled', `${window.currentUser.nick} ၏ ဖုန်းတွင် Lock Screen Noti ဖွင့်ပြီးပါပြီ`);
+      await navigator.serviceWorker.ready;
+      if (messaging) {
+        const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+        if (token && window.currentUser) {
+          await setDoc(doc(db, "fcmTokens", window.currentUser.id), {
+            memberId: window.currentUser.id,
+            name: window.currentUser.nick,
+            token,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          if (!silent) {
+            window.showPushBanner('Push Notifications Active', `${window.currentUser.nick} ၏ ဖုန်းတွင် Lock Screen Noti ချိတ်ဆက်ပြီးပါပြီ`);
+          }
+        }
       }
     } catch (e) {
-      window.showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
+      if (!silent) window.showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
     }
-  } else {
+  } else if (!silent) {
     window.showPushBanner('Permission Needed', 'ဖုန်း Settings ထဲတွင် Notification ကို Allow ပေးပါ');
   }
 };
