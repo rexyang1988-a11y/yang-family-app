@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="楊家 Family" />
   <title>楊家 YANG FAMILY — Digital Vault & Management</title>
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='290' font-weight='900' fill='%23FFFFFF' font-family='serif'%3E%E6%A5%8A%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="./manifest.json?v=4" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Cg fill='%23FFFFFF'%3E%3Crect x='118' y='152' width='108' height='22' rx='6'/%3E%3Crect x='161' y='104' width='22' height='304' rx='6'/%3E%3Crect x='122' y='198' width='20' height='190' rx='6'/%3E%3Crect x='202' y='198' width='20' height='190' rx='6'/%3E%3Crect x='254' y='110' width='134' height='104' rx='12' fill='none' stroke='%23FFFFFF' stroke-width='22'/%3E%3Crect x='262' y='152' width='118' height='20'/%3E%3Crect x='244' y='242' width='154' height='22' rx='6'/%3E%3Cpath d='M286 260 L248 398 L272 398 L310 260 Z'/%3E%3Cpath d='M332 260 L294 398 L318 398 L356 260 Z'/%3E%3Cpath d='M364 252 L392 252 L392 372 C392 392 380 402 358 402 L342 402 L342 380 L356 380 C366 380 370 375 370 364 L370 252 Z'/%3E%3C/g%3E%3C/svg%3E" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -41,7 +41,7 @@
   <!-- TOP PUSH NOTIFICATION BANNER -->
   <div id="pushBanner" class="bg-white border border-red-200 rounded-2xl shadow-2xl p-3.5">
     <div class="flex items-start gap-3">
-      <div class="w-10 h-10 rounded-xl bg-red-600 text-white font-black flex items-center justify-center text-lg shrink-0 shadow-sm">楊</div>
+      <div id="pushLogoBox" class="w-10 h-10 rounded-xl bg-red-600 text-white font-black flex items-center justify-center text-lg shrink-0 shadow-sm">楊</div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-bold text-red-600 uppercase tracking-wider">楊家 FAMILY ALERT</span>
@@ -68,7 +68,7 @@
         </div>
 
         <div class="text-center mt-7 mb-6">
-          <div class="w-20 h-20 rounded-full bg-red-600 text-white text-4xl font-black flex items-center justify-center mx-auto shadow-lg shadow-red-200">楊</div>
+          <div id="loginLogoBox" class="w-20 h-20 rounded-full bg-red-600 text-white text-4xl font-black flex items-center justify-center mx-auto shadow-lg shadow-red-200">楊</div>
           <h1 class="text-2xl font-black tracking-tight text-gray-900 mt-3">楊家 YANG FAMILY</h1>
           <p class="text-xs text-gray-500 mt-1" data-i18n="appSub">မိသားစု စာရွက်စာတမ်းနှင့် စီမံခန့်ခွဲမှုစနစ်</p>
         </div>
@@ -125,7 +125,7 @@
       <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-gray-100 px-4 py-2.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
-            <button onclick="navigate('home')" class="w-9 h-9 rounded-full bg-red-600 text-white font-black text-base flex items-center justify-center shrink-0 shadow-sm">楊</button>
+            <button id="headerLogoBtn" onclick="navigate('home')" class="w-9 h-9 rounded-full bg-red-600 text-white font-black text-base flex items-center justify-center shrink-0 shadow-sm">楊</button>
             <div class="min-w-0">
               <div class="flex items-center gap-1">
                 <h2 id="headerFamilyName" class="text-sm font-extrabold text-gray-900 truncate">Rex & Mwee</h2>
@@ -221,7 +221,6 @@
           </button>
         </div>
 
-        <!-- WIDE CARD: FAMILY VAULT -->
         <button id="card-vault" onclick="navigate('vault')" class="w-full bg-gradient-to-r from-red-600 to-red-700 text-white rounded-3xl p-4 text-left shadow-md shadow-red-100 active:scale-[0.99] transition flex items-center justify-between">
           <div class="flex items-center gap-3.5">
             <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-2xl">🔐</div>
@@ -233,7 +232,6 @@
           <span class="text-xl font-bold">›</span>
         </button>
 
-        <!-- WIDE CARD: EMERGENCY SOS & MEDICAL CARD -->
         <button onclick="openSosModal()" class="w-full bg-red-50 border-2 border-red-200 hover:border-red-400 rounded-3xl p-3.5 text-left active:scale-[0.99] transition flex items-center justify-between">
           <div class="flex items-center gap-3">
             <div class="w-11 h-11 rounded-2xl bg-red-600 text-white flex items-center justify-center text-xl font-black shadow-xs">🆘</div>
@@ -266,7 +264,7 @@
               <div class="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-lg">❄️</div>
               <div>
                 <h3 class="font-bold text-sm text-gray-900" data-i18n="appTitle">Home Appliances</h3>
-                <p class="text-[11px] text-gray-500">Air-con & Home Maintenance</p>
+                <p class="text-[11px] text-gray-500">Air-Con Maintenance</p>
               </div>
             </div>
             <div class="flex items-center gap-2">
@@ -283,7 +281,7 @@
               <div class="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-lg">🚗</div>
               <div>
                 <h3 class="font-bold text-sm text-gray-900" data-i18n="vehTitle">Vehicles</h3>
-                <p class="text-[11px] text-gray-500">Insurance, Wheel Tax & Service</p>
+                <p class="text-[11px] text-gray-500">Wheel Tax & Insurance</p>
               </div>
             </div>
             <div class="flex items-center gap-2">
@@ -360,7 +358,7 @@
           </div>
           <span class="text-[10px] text-gray-400">Text • Photo • Voice</span>
         </div>
-        <div id="chatMessages" class="flex-1 p-4 space-y-3 overflow-y-auto bg-gray-50"></div>
+        <div id="chatMessages" class="flex-1 p-4 space-y-2.5 overflow-y-auto bg-gray-50"></div>
         <div id="recordingBar" class="hidden bg-red-50 border-t border-red-200 px-4 py-2 flex items-center justify-between">
           <div class="flex items-center gap-2 text-xs font-bold text-red-600">
             <span class="w-2.5 h-2.5 rounded-full bg-red-600 rec-dot"></span>
@@ -449,11 +447,11 @@
     </div>
   </div>
 
-  <!-- MODULAR SCRIPT FILES -->
-  <script src="./data.js"></script>
-  <script src="./calendar.js"></script>
-  <script src="./vault.js"></script>
-  <script src="./chat-sos.js"></script>
-  <script type="module" src="./firebase-sync.js"></script>
+  <!-- MODULAR SCRIPT FILES (v=4) -->
+  <script src="./data.js?v=4"></script>
+  <script src="./calendar.js?v=4"></script>
+  <script src="./vault.js?v=4"></script>
+  <script src="./chat-sos.js?v=4"></script>
+  <script type="module" src="./firebase-sync.js?v=4"></script>
 </body>
 </html>
