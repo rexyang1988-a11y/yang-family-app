@@ -34,7 +34,7 @@ const MM_HOLIDAYS = [
   { date: "2027-04-14", title: "Thingyan Festival (မဟာသင်္ကြန်အကျနေ့)" },
   { date: "2027-04-15", title: "Thingyan Festival (မဟာသင်္ကြန်အကြတ်နေ့)" },
   { date: "2027-04-16", title: "Thingyan Festival (မဟာသင်္ကြန်အတက်နေ့)" },
-  { date: "2027-04-17", title: "Myanmar New Year Day (မြန်ာနှစ်ဆန်းတစ်ရက်နေ့)" },
+  { date: "2027-04-17", title: "Myanmar New Year Day (မြန်မာနှစ်ဆန်းတစ်ရက်နေ့)" },
   { date: "2027-05-01", title: "Labour Day (ကမ္ဘာ့အလုပ်သမားနေ့)" },
   { date: "2027-05-17", title: "Eid al-Adha (အီဒွလ်အဿွဟာနေ့)" },
   { date: "2027-05-20", title: "Full Moon Day of Kasone (ကဆုန်လပြည့်ဗုဒ္ဓနေ့)" },
@@ -139,7 +139,6 @@ window.sanitizeAppStateUrls = (st) => {
     if (v.photo) v.photo = window.fixDriveUrl(v.photo);
     if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl);
     if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl);
-    // Migrate legacy vehicle docs if present
     (v.docs || []).forEach(d => {
       if (!v.wheelTaxDue && /wheel/i.test(d.name)) { v.wheelTaxDue = d.due; v.wheelTaxUrl = window.fixDriveUrl(d.url || ''); }
       if (!v.insuranceDue && /insur/i.test(d.name)) { v.insuranceDue = d.due; v.insuranceUrl = window.fixDriveUrl(d.url || ''); }
@@ -157,7 +156,7 @@ window.sanitizeAppStateUrls = (st) => {
 
 // Auto Clipart & Category Detector for Home Appliances
 window.detectApplianceCategory = (name = '') => {
-  const s = name.toLowerCase();
+  const s = String(name).toLowerCase();
   if (/air|ac|daikin|gree|midea|chigo|split|cooler/.test(s)) return "Air-Con";
   if (/fridge|refrigerator|freezer|ရေခဲ/.test(s)) return "Refrigerator";
   if (/wash|laundry|dryer|အဝတ်လျှော်/.test(s)) return "Washing Machine";
@@ -275,8 +274,8 @@ window.setLang = (lang) => {
 window.saveState = async () => {
   window.sanitizeAppStateUrls(window.appState);
   try { localStorage.setItem('yang_cached_state', JSON.stringify(window.appState)); } catch (e) {}
-  if (window.refreshAllUI) window.refreshAllUI();
-  if (window._fbSaveState) await window._fbSaveState(window.appState);
+  if (typeof window.refreshAllUI === 'function') window.refreshAllUI();
+  if (typeof window._fbSaveState === 'function') await window._fbSaveState(window.appState);
 };
 
 window.openModal = (title, html) => {
