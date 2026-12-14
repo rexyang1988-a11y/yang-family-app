@@ -2,6 +2,221 @@ let currentVaultTab = 'tree';
 let applianceViewMode = 'space'; // 'space' or 'type'
 let activePersonDocTab = 'ALL';
 
+// ==================== VAULT SECURITY LOCK (FACE ID + 4-DIGIT PIN) ====================
+window._vaultUnlockedUntil = 0;
+let _vaultPinBuf = '';
+let _pendingVaultAction = null;
+
+window.isVaultUnlocked = () => Date.now() < (window._vaultUnlockedUntil || 0);
+
+window.lockVaultNow = () => {
+  window._vaultUnlockedUntil = 0;
+  window.showPushBanner('🔒 Vault Locked', 'Family Vault ကို လုံခြုံရေးလော့ခ်ချလိုက်ပါပြီ');
+  if (typeof window.navigate === 'function') window.navigate('home');
+};
+
+function _grantVaultAccess() {
+  window._vaultUnlockedUntil = Date.now() + 10 * 60 * 1000; // 10 minutes session unlock
+  _vaultPinBuf = '';
+  window.closeModal();
+  const fn = _pendingVaultAction;
+  _pendingVaultAction = null;
+  if (typeof fn === 'function') fn();
+}
+
+function _bufToB64Url(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function _b64UrlToBuf(b64) {
+  const pad = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(pad);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr.buffer;
+}
+
+window.unlockVaultWithFaceId = async () => {
+  const errEl = document.getElementById('vaultLockErr');
+  if (!window.PublicKeyCredential) {
+    if (errEl) { errEl.textContent = 'ဤ Browser တွင် Face ID မရနိုင်ပါ — ဂဏန်း ၄ လုံး PIN ဖြင့် ဖွင့်ပါ'; errEl.classList.remove('hidden'); }
+    return;
+  }
+  const savedCredId = localStorage.getItem('yang_vault_faceid_cred');
+  if (!savedCredId) {
+    if (errEl) {
+      errEl.textContent = 'Face ID မချိတ်ရသေးပါ — အောက်တွင် PIN အရင်ရိုက်ထည့်ပြီး Face ID ဖွင့်ထားနိုင်ပါသည်';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+  try {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        allowCredentials: [{ id: _b64UrlToBuf(savedCredId), type: 'public-key', transports: ['internal'] }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    _grantVaultAccess();
+  } catch (e) {
+    if (errEl) { errEl.textContent = 'Face ID မအောင်မြင်ပါ — PIN ဖြင့် ဖွင့်နိုင်ပါသည်'; errEl.classList.remove('hidden'); }
+  }
+};
+
+window.registerVaultFaceId = async () => {
+  try {
+    if (!window.PublicKeyCredential) {
+      window.showPushBanner('Not Supported', 'Safari Home Screen App မှ ဖွင့်မှ Face ID အသုံးပြုနိုင်ပါမည်');
+      return;
+    }
+    const avail = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    if (!avail) {
+      window.showPushBanner('Face ID Unavailable', 'ဖုန်း Settings ထဲတွင် Face ID ဖွင့်ထားကြောင်း စစ်ဆေးပါ');
+      return;
+    }
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const userId = new TextEncoder().encode(window.currentUser?.id || 'yang-vault-user');
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: '楊家 Yang Family Vault', id: window.location.hostname },
+        user: {
+          id: userId,
+          name: window.currentUser?.nick || 'Member',
+          displayName: window.currentUser?.name || 'Yang Family Member'
+        },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+        timeout: 60000
+      }
+    });
+    if (cred && cred.rawId) {
+      localStorage.setItem('yang_vault_faceid_cred', _bufToB64Url(cred.rawId));
+      window.showPushBanner('👤 Face ID Enabled!', 'နောက်တစ်ကြိမ် Vault ဝင်လျှင် Face ID ဖြင့် တန်းဖွင့်နိုင်ပါပြီ');
+      if (typeof window.renderVaultTab === 'function') window.renderVaultTab();
+    }
+  } catch (e) {
+    window.showPushBanner('Face ID Cancelled', 'Face ID ချိတ်ဆက်မှု မပြီးမြောက်ပါ');
+  }
+};
+
+window.openChangeVaultPinModal = () => {
+  window.openModal('🔑 Change Vault PIN', `
+    <p class="text-gray-600">Vault ဖွင့်ရန်နှင့် Download လုပ်ရန် ဂဏန်း ၄ လုံး PIN အသစ် သတ်မှတ်ပါ—</p>
+    <input id="inpNewVaultPin" type="tel" maxlength="4" pattern="[0-9]*" placeholder="ဥပမာ - 8888" class="w-full border border-gray-300 rounded-xl p-3 text-center text-lg tracking-widest font-black" />
+    <button onclick="saveNewVaultPin()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save New Vault PIN</button>
+  `);
+};
+
+window.saveNewVaultPin = async () => {
+  const val = (document.getElementById('inpNewVaultPin').value || '').trim();
+  if (!/^\d{4}$/.test(val)) {
+    window.showPushBanner('Invalid PIN', 'ဂဏန်း ၄ လုံး တိတိ ရိုက်ထည့်ပါ');
+    return;
+  }
+  window.appState.vaultPin = val;
+  await window.saveState();
+  window.closeModal();
+  window.showPushBanner('PIN Updated', 'Vault Security PIN အသစ် ပြောင်းလဲပြီးပါပြီ');
+};
+
+window.pressVaultPin = (d) => {
+  if (_vaultPinBuf.length >= 4) return;
+  _vaultPinBuf += d;
+  document.querySelectorAll('.vpin-dot').forEach((dot, i) => dot.classList.toggle('bg-red-600', i < _vaultPinBuf.length));
+
+  if (_vaultPinBuf.length === 4) {
+    const correctPin = String(window.appState?.vaultPin || '8888');
+    if (_vaultPinBuf === correctPin) {
+      _grantVaultAccess();
+    } else {
+      const errEl = document.getElementById('vaultLockErr');
+      if (errEl) {
+        errEl.textContent = 'Vault PIN မှားယွင်းနေပါသည် (Default: 8888)';
+        errEl.classList.remove('hidden');
+      }
+      setTimeout(() => {
+        _vaultPinBuf = '';
+        document.querySelectorAll('.vpin-dot').forEach(dot => dot.classList.remove('bg-red-600'));
+      }, 450);
+    }
+  }
+};
+window.delVaultPin = () => {
+  _vaultPinBuf = _vaultPinBuf.slice(0, -1);
+  document.querySelectorAll('.vpin-dot').forEach((dot, i) => dot.classList.toggle('bg-red-600', i < _vaultPinBuf.length));
+};
+window.clearVaultPin = () => {
+  _vaultPinBuf = '';
+  document.querySelectorAll('.vpin-dot').forEach(dot => dot.classList.remove('bg-red-600'));
+};
+
+window.requireVaultUnlock = (onSuccess) => {
+  if (window.isVaultUnlocked()) {
+    if (typeof onSuccess === 'function') onSuccess();
+    return;
+  }
+  _pendingVaultAction = onSuccess;
+  _vaultPinBuf = '';
+  const hasFaceId = Boolean(localStorage.getItem('yang_vault_faceid_cred'));
+
+  window.openModal('🔐 Family Vault Security Lock', `
+    <div class="text-center space-y-2">
+      <div class="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-2xl mx-auto">🛡️</div>
+      <p class="text-xs font-bold text-gray-800">Vault စာရွက်စာတမ်းများ ကြည့်ရှုရန် / Download လုပ်ရန် Face ID သို့မဟုတ် ဂဏန်း ၄ လုံး PIN ဖြင့် ဖွင့်ပါ</p>
+    </div>
+
+    ${hasFaceId ? `
+      <button type="button" onclick="unlockVaultWithFaceId()" class="w-full py-3 rounded-2xl bg-gray-900 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm">
+        <span>👤</span><span>Face ID ဖြင့် ဖွင့်မည်</span>
+      </button>
+    ` : ''}
+
+    <div class="flex justify-center gap-3 py-1">
+      <div class="vpin-dot w-3.5 h-3.5 rounded-full border-2 border-red-600"></div>
+      <div class="vpin-dot w-3.5 h-3.5 rounded-full border-2 border-red-600"></div>
+      <div class="vpin-dot w-3.5 h-3.5 rounded-full border-2 border-red-600"></div>
+      <div class="vpin-dot w-3.5 h-3.5 rounded-full border-2 border-red-600"></div>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 max-w-[240px] mx-auto">
+      <button type="button" onclick="pressVaultPin('1')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">1</button>
+      <button type="button" onclick="pressVaultPin('2')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">2</button>
+      <button type="button" onclick="pressVaultPin('3')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">3</button>
+      <button type="button" onclick="pressVaultPin('4')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">4</button>
+      <button type="button" onclick="pressVaultPin('5')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">5</button>
+      <button type="button" onclick="pressVaultPin('6')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">6</button>
+      <button type="button" onclick="pressVaultPin('7')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">7</button>
+      <button type="button" onclick="pressVaultPin('8')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">8</button>
+      <button type="button" onclick="pressVaultPin('9')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">9</button>
+      <button type="button" onclick="clearVaultPin()" class="h-11 rounded-2xl bg-red-50 font-bold text-[11px] text-red-600">Clear</button>
+      <button type="button" onclick="pressVaultPin('0')" class="h-11 rounded-2xl bg-gray-50 font-bold text-base border border-gray-200">0</button>
+      <button type="button" onclick="delVaultPin()" class="h-11 rounded-2xl bg-gray-100 font-bold text-sm text-gray-700">⌫</button>
+    </div>
+
+    <p id="vaultLockErr" class="text-[11px] text-red-600 font-bold text-center hidden"></p>
+    <p class="text-[10px] text-gray-400 text-center">Default Vault PIN: 8888 (Vault ထဲရောက်လျှင် PIN ပြောင်းနိုင်ပြီး Face ID ဖွင့်နိုင်ပါသည်)</p>
+  `);
+};
+
+window.secureVaultDownload = (url, fileName = 'Yang_Family_File') => {
+  if (!url || url === '#') return;
+  window.requireVaultUnlock(() => {
+    const dlUrl = typeof window.getDriveDownloadUrl === 'function' ? window.getDriveDownloadUrl(url) : url;
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = fileName;
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  });
+};
+
+// ==================== HELPERS ====================
 function escHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -35,72 +250,42 @@ function ensureVaultArrays() {
   if (!Array.isArray(window.appState.appliances)) window.appState.appliances = [];
 }
 
-// Fallback Clipart & Viewer Helpers
-if (typeof window.detectApplianceCategory !== 'function') {
-  window.detectApplianceCategory = (name = '') => {
-    const s = String(name).toLowerCase();
-    if (/air|ac|daikin|gree|midea|chigo|split|cooler/.test(s)) return 'Air-Con';
-    if (/fridge|refrigerator|freezer|ရေခဲ/.test(s)) return 'Refrigerator';
-    if (/wash|laundry|dryer|အဝတ်လျှော်/.test(s)) return 'Washing Machine';
-    if (/tv|television|oled|qled|တီဗီ/.test(s)) return 'TV';
-    if (/water|heater|geyser|pump|purifier|ရေပူ|ရေစစ်/.test(s)) return 'Water System';
-    if (/rice|oven|microwave|stove|hood|induction|ထမင်း|မီးဖို/.test(s)) return 'Kitchen';
-    if (/solar|inverter|battery|ups|မီးစက်/.test(s)) return 'Power & Solar';
-    return 'General';
-  };
-}
-
-if (typeof window.getApplianceClipart !== 'function') {
-  window.getApplianceClipart = (categoryOrName = '') => {
-    const cat = window.detectApplianceCategory(categoryOrName);
-    const map = {
-      'Air-Con': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="6" y="14" width="52" height="24" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="3"/><line x1="14" y1="31" x2="50" y2="31" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="21" r="2.5" fill="#10B981"/><path d="M20 43 Q17 49 20 54 M32 43 Q29 49 32 54 M44 43 Q41 49 44 54" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`,
-      'Refrigerator': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="16" y="6" width="32" height="52" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="3"/><line x1="16" y1="26" x2="48" y2="26" stroke="#059669" stroke-width="3"/><line x1="22" y1="13" x2="22" y2="21" stroke="#059669" stroke-width="3" stroke-linecap="round"/><line x1="22" y1="32" x2="22" y2="44" stroke="#059669" stroke-width="3" stroke-linecap="round"/></svg>`,
-      'Washing Machine': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="8" width="40" height="48" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-width="3"/><line x1="12" y1="19" x2="52" y2="19" stroke="#0284C7" stroke-width="2.5"/><circle cx="20" cy="13.5" r="2" fill="#0284C7"/><circle cx="27" cy="13.5" r="2" fill="#0284C7"/><circle cx="32" cy="37" r="11" fill="#BAE6FD" stroke="#0284C7" stroke-width="3"/></svg>`,
-      'TV': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="8" y="12" width="48" height="32" rx="5" fill="#F5F3FF" stroke="#7C3AED" stroke-width="3"/><line x1="22" y1="52" x2="42" y2="52" stroke="#7C3AED" stroke-width="3" stroke-linecap="round"/><line x1="32" y1="44" x2="32" y2="52" stroke="#7C3AED" stroke-width="3"/></svg>`,
-      'Water System': `<svg viewBox="0 0 64 64" class="w-9 h-9"><path d="M32 10 C32 10 16 28 16 40 C16 49 23 56 32 56 C41 56 48 49 48 40 C48 28 32 10 32 10 Z" fill="#ECFEFF" stroke="#0891B2" stroke-width="3"/></svg>`,
-      'Kitchen': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="20" width="40" height="32" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="3"/><circle cx="24" cy="36" r="6" fill="#FDE68A" stroke="#D97706" stroke-width="2.5"/><line x1="38" y1="30" x2="46" y2="30" stroke="#D97706" stroke-width="3" stroke-linecap="round"/><line x1="38" y1="38" x2="46" y2="38" stroke="#D97706" stroke-width="3" stroke-linecap="round"/></svg>`,
-      'Power & Solar': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="40" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><path d="M34 22 L25 35 H33 L30 46 L39 33 H31 Z" fill="#DC2626"/></svg>`,
-      'General': `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="36" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><circle cx="32" cy="32" r="7" fill="#FCA5A5" stroke="#DC2626" stroke-width="2.5"/></svg>`
-    };
-    return map[cat] || map['General'];
-  };
-}
-
 function previewUrlSafe(url, title) {
   if (!url || url === '#') return;
-  if (typeof window.openFileViewer === 'function') {
-    window.openFileViewer(url, title);
-    return;
-  }
-  const isImg = url.startsWith('data:image/') || url.includes('lh3.googleusercontent.com') || /\.(jpe?g|png|webp|gif)$/i.test(url);
-  if (isImg) {
-    window.openModal(title, `
-      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
-        <img src="${url}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
-      </div>
-      <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${url}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
-        <a href="${url}" download="Yang_Family_File.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
-      </div>
-    `);
-  } else {
-    window.open(url, '_blank');
-  }
+  window.requireVaultUnlock(() => {
+    if (typeof window.openFileViewer === 'function') {
+      window.openFileViewer(url, title);
+    } else {
+      window.open(url, '_blank');
+    }
+  });
 }
 
 window.viewSharedDocFile = (sIdx, fIdx) => {
   const f = window.appState.sharedDocs?.[sIdx]?.files?.[fIdx];
   if (f) previewUrlSafe(f.url, f.name);
 };
+window.dlSharedDocFile = (sIdx, fIdx) => {
+  const f = window.appState.sharedDocs?.[sIdx]?.files?.[fIdx];
+  if (f) window.secureVaultDownload(f.url, f.name);
+};
 window.viewMemberDocFile = (mId, dIdx) => {
   const m = window.appState.members.find(x => x.id === mId);
   const d = m?.docs?.[dIdx];
-  if (d) previewUrlSafe(d.url, `${d.category} - ${m.nick}`);
+  if (d) previewUrlSafe(d.url, `${d.category} - ${m.nick} (${d.name})`);
+};
+window.dlMemberDocFile = (mId, dIdx) => {
+  const m = window.appState.members.find(x => x.id === mId);
+  const d = m?.docs?.[dIdx];
+  if (d) window.secureVaultDownload(d.url, d.name);
 };
 window.viewPropDocFile = (pIdx, dIdx) => {
   const d = window.appState.properties?.[pIdx]?.docs?.[dIdx];
   if (d) previewUrlSafe(d.url, d.name);
+};
+window.dlPropDocFile = (pIdx, dIdx) => {
+  const d = window.appState.properties?.[pIdx]?.docs?.[dIdx];
+  if (d) window.secureVaultDownload(d.url, d.name);
 };
 window.viewVehAsset = (vIdx, kind) => {
   const v = window.appState.vehicles?.[vIdx];
@@ -129,7 +314,6 @@ window.renderListPage = () => {
   const listDocEl = document.getElementById('list-doc-items');
   if (!listAppEl || !listVehEl || !listDocEl) return;
 
-  // 1. Air-Con Maintenance
   const acItems = window.appState.appliances
     .map((a, idx) => ({ ...a, idx, days: daysUntil(a.nextMaint) }))
     .filter(a => a.category === 'Air-Con' || /air|ac|daikin|gree|midea/i.test(a.name || ''))
@@ -154,7 +338,6 @@ window.renderListPage = () => {
     `).join('')}
   `;
 
-  // 2. Vehicles (Wheel Tax & Insurance)
   const vehDocs = [];
   window.appState.vehicles.forEach((v, vIdx) => {
     if (v.wheelTaxDue) {
@@ -183,7 +366,6 @@ window.renderListPage = () => {
     </div>
   `).join('') || '<p class="text-xs text-gray-400 text-center py-2">No vehicle renewals</p>';
 
-  // 3. Personal Docs (7-Month Passport Rule + Driving License)
   const myFamCode = window.currentUser?.fam || 'FAM-04';
   const orderedMembers = [...window.appState.members].sort((a, b) => {
     const score = (m) => m.fam === myFamCode ? 1 : (m.fam === 'FAM-01' ? 2 : 3);
@@ -315,8 +497,20 @@ window.renderVaultTab = () => {
   if (!box) return;
   const searchInput = document.getElementById('vaultSearch');
   const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+  const hasFaceId = Boolean(localStorage.getItem('yang_vault_faceid_cred'));
 
-  // TAB 1: FAMILY TREE (Top Shared Family Docs + Individual Member Vaults)
+  const securityBar = `
+    <div class="flex items-center justify-between bg-gray-900 text-white px-3 py-2 rounded-2xl text-[10px]">
+      <span class="font-bold text-emerald-400">🔓 Vault Unlocked</span>
+      <div class="flex items-center gap-1.5">
+        <button onclick="registerVaultFaceId()" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold">${hasFaceId ? '👤 Face ID Ready' : '+ Face ID'}</button>
+        <button onclick="openChangeVaultPinModal()" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold">🔑 PIN</button>
+        <button onclick="lockVaultNow()" class="px-2 py-1 rounded-lg bg-red-600 font-bold">🔒 Lock</button>
+      </div>
+    </div>
+  `;
+
+  // TAB 1: FAMILY TREE
   if (currentVaultTab === 'tree') {
     const sharedHtml = window.appState.sharedDocs.map((sd, sIdx) => `
       <div class="bg-white border border-red-200 rounded-2xl p-3 space-y-2">
@@ -335,7 +529,7 @@ window.renderVaultTab = () => {
               </button>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button onclick="viewSharedDocFile(${sIdx}, ${fIdx})" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
-                <a href="${escHtml(f.url)}" download="${escHtml(f.name)}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
+                <button onclick="dlSharedDocFile(${sIdx}, ${fIdx})" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</button>
                 <button onclick="deleteSharedDocFile(${sIdx}, ${fIdx})" class="px-1.5 py-1 rounded-lg bg-gray-200 text-gray-600 text-[10px] font-bold">✕</button>
               </div>
             </div>
@@ -348,7 +542,7 @@ window.renderVaultTab = () => {
       !q || (m.name || '').toLowerCase().includes(q) || (m.nick || '').toLowerCase().includes(q) || (m.fam || '').toLowerCase().includes(q)
     );
 
-    box.innerHTML = `
+    box.innerHTML = securityBar + `
       <div class="bg-red-50/80 border border-red-200 rounded-3xl p-3.5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -365,7 +559,7 @@ window.renderVaultTab = () => {
         <div class="bg-white border border-gray-200 rounded-3xl p-3.5 flex items-center justify-between shadow-2xs">
           <div class="flex items-center gap-3 min-w-0">
             <button onclick="triggerAvatarUpload('${m.id}')" class="w-11 h-11 rounded-full bg-red-100 text-red-700 font-extrabold flex items-center justify-center overflow-hidden shrink-0 border border-red-200">
-              ${m.avatar ? `<img src="${escHtml(m.avatar)}" class="w-full h-full object-cover" />` : escHtml((m.nick || 'Y')[0])}
+              ${m.avatar ? `<img src="${escHtml(window.fixDriveUrl(m.avatar))}" referrerpolicy="no-referrer" class="w-full h-full object-cover" />` : escHtml((m.nick || 'Y')[0])}
             </button>
             <div class="min-w-0">
               <p class="text-xs font-extrabold text-gray-900 truncate">${escHtml(m.name)} <span class="text-red-600">(@${escHtml(m.nick)})</span></p>
@@ -383,7 +577,7 @@ window.renderVaultTab = () => {
     const myFamCode = window.currentUser?.fam || 'FAM-04';
     const myFam = window.appState.members.filter(m => m.fam === myFamCode);
     const others = window.appState.members.filter(m => m.fam !== myFamCode);
-    box.innerHTML = `
+    box.innerHTML = securityBar + `
       <div class="bg-red-50 border border-red-200 rounded-2xl p-3">
         <p class="text-xs font-extrabold text-red-700 mb-2">🩺 My Family Health (${escHtml(myFamCode)} — Editable)</p>
         <div class="space-y-2">
@@ -414,7 +608,7 @@ window.renderVaultTab = () => {
     const filteredProps = window.appState.properties.filter(p =>
       !q || (p.township || '').toLowerCase().includes(q) || (p.title || '').toLowerCase().includes(q)
     );
-    box.innerHTML = `
+    box.innerHTML = securityBar + `
       <button onclick="openAddPropertyModal()" class="w-full py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Property / Land Grant</button>
       ${filteredProps.map((p, idx) => `
         <div class="bg-white border border-gray-200 rounded-3xl p-3.5 space-y-2">
@@ -429,7 +623,7 @@ window.renderVaultTab = () => {
             ${(p.docs || []).map((d, dIdx) => `
               <div class="flex items-center justify-between bg-gray-50 px-2.5 py-1.5 rounded-xl">
                 <button onclick="viewPropDocFile(${idx}, ${dIdx})" class="text-[11px] text-blue-600 font-bold underline truncate text-left">📄 ${escHtml(d.name)}</button>
-                <a href="${escHtml(d.url)}" download="${escHtml(d.name)}" target="_blank" class="text-[10px] font-bold text-emerald-700 px-2">⬇</a>
+                <button onclick="dlPropDocFile(${idx}, ${dIdx})" class="text-[10px] font-bold text-emerald-700 px-2">⬇</button>
               </div>
             `).join('')}
           </div>
@@ -442,13 +636,13 @@ window.renderVaultTab = () => {
     `;
   }
 
-  // TAB 4: VEHICLES (ROUNDED-RECTANGLE PHOTO CARDS + WHEEL TAX + INSURANCE)
+  // TAB 4: VEHICLES
   else if (currentVaultTab === 'vehicles') {
     const filteredVehs = window.appState.vehicles
       .map((v, idx) => ({ v, idx }))
       .filter(({ v }) => !q || (v.name || '').toLowerCase().includes(q) || (v.plate || '').toLowerCase().includes(q) || (v.owner || '').toLowerCase().includes(q));
 
-    box.innerHTML = `
+    box.innerHTML = securityBar + `
       <button onclick="openAddVehicleModal()" class="w-full py-3 rounded-2xl bg-red-600 text-white font-bold text-xs shadow-sm">+ Add Vehicle</button>
       ${filteredVehs.map(({ v, idx }) => {
         const totalCost = (v.logs || []).reduce((s, l) => s + Number(l.cost || 0), 0);
@@ -457,7 +651,7 @@ window.renderVaultTab = () => {
           <div class="bg-white border border-gray-200 rounded-3xl overflow-hidden shadow-xs">
             <div class="relative h-36 bg-gray-100 overflow-hidden rounded-t-3xl">
               ${v.photo
-                ? `<img src="${escHtml(v.photo)}" onclick="viewVehAsset(${idx}, 'photo')" class="w-full h-full object-cover cursor-pointer" />`
+                ? `<img src="${escHtml(window.fixDriveUrl(v.photo))}" referrerpolicy="no-referrer" onclick="viewVehAsset(${idx}, 'photo')" class="w-full h-full object-cover cursor-pointer" />`
                 : `<div class="w-full h-full bg-gradient-to-br from-gray-800 to-gray-900 text-white flex flex-col items-center justify-center">
                      <span class="text-3xl">🚘</span>
                      <span class="text-[11px] text-gray-300 mt-1">No Vehicle Photo</span>
@@ -516,11 +710,11 @@ window.renderVaultTab = () => {
     `;
   }
 
-  // TAB 5: APPLIANCES (CREATE SPACE, BY SPACE / BY TYPE, AUTO CLIPART, REFERENCE PRICE + VOUCHER, BULK AIR-CON)
+  // TAB 5: APPLIANCES
   else if (currentVaultTab === 'appliances') {
     const acCount = window.appState.appliances.filter(a => a.category === 'Air-Con' || /air|ac/i.test(a.name || '')).length;
 
-    const topControls = `
+    const topControls = securityBar + `
       <div class="grid grid-cols-2 gap-2">
         <button onclick="openCreateSpaceModal()" class="py-2.5 rounded-2xl bg-gray-900 text-white font-bold text-xs">+ Create Space</button>
         <button onclick="openAddApplianceModal()" class="py-2.5 rounded-2xl bg-red-600 text-white font-bold text-xs">+ Add Appliance</button>
@@ -682,7 +876,7 @@ window.openMemberDocsModal = (mId, filterTab = 'ALL') => {
           </button>
           <div class="flex items-center gap-1 shrink-0">
             <button onclick="viewMemberDocFile('${mId}', ${d.idx})" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-bold">View</button>
-            <a href="${escHtml(d.url)}" download="${escHtml(d.name)}" target="_blank" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</a>
+            <button onclick="dlMemberDocFile('${mId}', ${d.idx})" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">⬇</button>
             <button onclick="deleteMemberDoc('${mId}', ${d.idx})" class="px-1.5 py-1 rounded-lg bg-gray-200 text-red-600 font-bold text-[10px]">✕</button>
           </div>
         </div>
@@ -923,7 +1117,7 @@ window.saveVehLog = async (idx) => {
   await window.saveState(); window.closeModal();
 };
 
-// ==================== 7. APPLIANCES (CREATE SPACE, AUTO CLIPART, REF PRICE + VOUCHER, BULK AIR-CON) ====================
+// ==================== 7. APPLIANCES ====================
 window.openCreateSpaceModal = () => {
   window.openModal('🏠 Create New Space', `
     <p class="text-gray-600">အခန်းအမည် အသစ်ထည့်ပါ (ဥပမာ - Living Room, Kitchen, Guest Room)</p>
@@ -1097,7 +1291,6 @@ window.saveRepair = async (idx) => {
   await window.saveState(); window.closeModal();
 };
 
-// TOP BULK AIR-CON MAINTENANCE CHECKLIST MODAL
 window.openBulkAirConModal = () => {
   ensureVaultArrays();
   const acList = window.appState.appliances
