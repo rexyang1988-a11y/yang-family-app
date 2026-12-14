@@ -16,7 +16,7 @@ window.lockVaultNow = () => {
 };
 
 function _grantVaultAccess() {
-  window._vaultUnlockedUntil = Date.now() + 10 * 60 * 1000; // 10 minutes session unlock
+  window._vaultUnlockedUntil = Date.now() + 10 * 60 * 1000;
   _vaultPinBuf = '';
   window.closeModal();
   const fn = _pendingVaultAction;
@@ -205,14 +205,11 @@ window.requireVaultUnlock = (onSuccess) => {
 window.secureVaultDownload = (url, fileName = 'Yang_Family_File') => {
   if (!url || url === '#') return;
   window.requireVaultUnlock(() => {
-    const dlUrl = typeof window.getDriveDownloadUrl === 'function' ? window.getDriveDownloadUrl(url) : url;
-    const a = document.createElement('a');
-    a.href = dlUrl;
-    a.download = fileName;
-    a.target = '_blank';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    if (typeof window.triggerDirectDownload === 'function') {
+      window.triggerDirectDownload(url, fileName);
+    } else {
+      window.open(url, '_blank');
+    }
   });
 };
 
@@ -835,7 +832,7 @@ window.deleteSharedDocFile = async (sIdx, fIdx) => {
   await window.saveState();
 };
 
-// ==================== 4. INDIVIDUAL MEMBER VAULT (WITH SMART CARD TAB) ====================
+// ==================== 4. INDIVIDUAL MEMBER VAULT ====================
 window.openMemberDocsModal = (mId, filterTab = 'ALL') => {
   activePersonDocTab = filterTab;
   const m = window.appState.members.find(x => x.id === mId);
@@ -968,7 +965,7 @@ window.uploadPropertyDoc = async (e, idx) => {
   await window.saveState();
 };
 
-// ==================== 6. VEHICLES FULL FORM & UPDATES ====================
+// ==================== 6. VEHICLES FULL FORM & UPDATES (FIXED iOS FILE READ BEFORE MODAL CLOSE) ====================
 window.openAddVehicleModal = () => {
   window.openModal('🚘 Add New Vehicle', `
     <div class="space-y-2.5">
@@ -1012,7 +1009,7 @@ window.openAddVehicleModal = () => {
         <input id="vInsFile" type="file" accept="image/*,.pdf,application/pdf" class="w-full text-[11px]" />
       </div>
 
-      <button onclick="saveNewVehicleFull()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm shadow-md shadow-red-100">Save Vehicle</button>
+      <button id="btnSaveNewVeh" type="button" onclick="saveNewVehicleFull()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm shadow-md shadow-red-100">Save Vehicle</button>
     </div>
   `);
 };
@@ -1020,18 +1017,24 @@ window.openAddVehicleModal = () => {
 window.saveNewVehicleFull = async () => {
   const name = document.getElementById('vName').value.trim();
   const plate = document.getElementById('vPlate').value.trim();
-  if (!name && !plate) return;
+  if (!name && !plate) {
+    window.showPushBanner('Required', 'ကားအမည် သို့မဟုတ် နံပါတ်ပြား ထည့်ပါ');
+    return;
+  }
+
+  const btn = document.getElementById('btnSaveNewVeh');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving Vehicle & Photos...'; }
 
   const fuelType = document.getElementById('vFuelType').value;
   const owner = document.getElementById('vOwner').value.trim() || window.currentUser?.nick || 'Family';
   const wheelTaxDue = document.getElementById('vWheelDue').value || '';
   const insuranceDue = document.getElementById('vInsDue').value || '';
 
-  const photoFile = document.getElementById('vPhotoFile').files[0];
-  const wheelFile = document.getElementById('vWheelFile').files[0];
-  const insFile = document.getElementById('vInsFile').files[0];
+  const photoFile = document.getElementById('vPhotoFile')?.files?.[0] || null;
+  const wheelFile = document.getElementById('vWheelFile')?.files?.[0] || null;
+  const insFile = document.getElementById('vInsFile')?.files?.[0] || null;
 
-  window.closeModal();
+  // Read & upload files BEFORE closing modal so iOS Safari does not destroy file references
   const photo = photoFile ? await window.uploadFileOrCompress(photoFile, 'Vehicles') : '';
   const wheelTaxUrl = wheelFile ? await window.uploadFileOrCompress(wheelFile, 'Vehicles') : '';
   const insuranceUrl = insFile ? await window.uploadFileOrCompress(insFile, 'Vehicles') : '';
@@ -1050,7 +1053,10 @@ window.saveNewVehicleFull = async () => {
     docs: [],
     logs: []
   });
+
   await window.saveState();
+  window.closeModal();
+  window.showPushBanner('Saved ✓', `${name || plate} ကားစာရင်း သိမ်းဆည်းပြီးပါပြီ`);
 };
 
 window.openEditVehicleModal = (idx) => {
@@ -1087,17 +1093,28 @@ window.saveEditedVehicle = async (idx) => {
 };
 
 window.updateVehiclePhoto = async (e, idx) => {
-  const file = e.target.files[0]; if (!file) return;
-  window.appState.vehicles[idx].photo = await window.uploadFileOrCompress(file, 'Vehicles');
-  await window.saveState();
-};
-window.uploadVehSingleDoc = async (e, idx, kind) => {
-  const file = e.target.files[0]; if (!file) return;
+  const file = e.target.files?.[0];
+  if (!file || !window.appState.vehicles[idx]) return;
   const url = await window.uploadFileOrCompress(file, 'Vehicles');
-  if (kind === 'wheel') window.appState.vehicles[idx].wheelTaxUrl = url;
-  else window.appState.vehicles[idx].insuranceUrl = url;
-  await window.saveState();
+  e.target.value = '';
+  if (url && url !== '#') {
+    window.appState.vehicles[idx].photo = url;
+    await window.saveState();
+  }
 };
+
+window.uploadVehSingleDoc = async (e, idx, kind) => {
+  const file = e.target.files?.[0];
+  if (!file || !window.appState.vehicles[idx]) return;
+  const url = await window.uploadFileOrCompress(file, 'Vehicles');
+  e.target.value = '';
+  if (url && url !== '#') {
+    if (kind === 'wheel') window.appState.vehicles[idx].wheelTaxUrl = url;
+    else window.appState.vehicles[idx].insuranceUrl = url;
+    await window.saveState();
+  }
+};
+
 window.deleteVehicle = async (idx) => { window.appState.vehicles.splice(idx, 1); await window.saveState(); };
 
 window.openAddVehLog = (idx) => {
@@ -1186,7 +1203,7 @@ window.openAddApplianceModal = (presetSpace = '') => {
         <input id="aWarFile" type="file" accept="image/*,.pdf,application/pdf" class="w-full text-[11px]" />
       </div>
 
-      <button onclick="saveNewApplianceFull()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm">Save Appliance</button>
+      <button id="btnSaveNewApp" type="button" onclick="saveNewApplianceFull()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm">Save Appliance</button>
     </div>
   `);
 };
@@ -1201,6 +1218,9 @@ window.saveNewApplianceFull = async () => {
   const name = document.getElementById('aName').value.trim();
   if (!name) return;
 
+  const btn = document.getElementById('btnSaveNewApp');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
   const space = document.getElementById('aSpace').value;
   const buyDate = document.getElementById('aBuy').value || new Date().toISOString().split('T')[0];
   const price = Number(document.getElementById('aPrice').value || 0);
@@ -1208,10 +1228,9 @@ window.saveNewApplianceFull = async () => {
   const warrantyEnd = hasWarranty ? (document.getElementById('aWarDate').value || '') : '';
   const category = window.detectApplianceCategory(name);
 
-  const voucherFile = document.getElementById('aVoucherFile').files[0];
-  const warFile = document.getElementById('aWarFile').files[0];
+  const voucherFile = document.getElementById('aVoucherFile')?.files?.[0] || null;
+  const warFile = document.getElementById('aWarFile')?.files?.[0] || null;
 
-  window.closeModal();
   const voucherUrl = voucherFile ? await window.uploadFileOrCompress(voucherFile, 'Appliances') : '';
   const warrantyCardUrl = (hasWarranty && warFile) ? await window.uploadFileOrCompress(warFile, 'Appliances') : '';
 
@@ -1233,6 +1252,7 @@ window.saveNewApplianceFull = async () => {
     repairs: []
   });
   await window.saveState();
+  window.closeModal();
 };
 
 window.openApplianceInfoModal = (idx) => {
@@ -1261,8 +1281,9 @@ window.openApplianceInfoModal = (idx) => {
 };
 
 window.uploadApplianceDoc = async (e, idx, kind) => {
-  const file = e.target.files[0]; if (!file) return;
+  const file = e.target.files?.[0]; if (!file) return;
   const url = await window.uploadFileOrCompress(file, 'Appliances');
+  e.target.value = '';
   if (kind === 'voucher') window.appState.appliances[idx].voucherUrl = url;
   else {
     window.appState.appliances[idx].hasWarranty = true;
