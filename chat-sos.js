@@ -12,23 +12,76 @@ let recInterval = null;
 let recSeconds = 0;
 let gsiReady = false;
 
+function escChatHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Fallback Geometric "楊" Brand Logo SVG & Drive URL Fixer
+if (typeof window.getYangLogoSvg !== 'function') {
+  window.getYangLogoSvg = (sizeClass = "w-9 h-9") => `
+    <svg class="${sizeClass}" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g fill="currentColor">
+        <rect x="19" y="29" width="22" height="5" rx="1.5"/>
+        <rect x="27.5" y="18" width="5" height="64" rx="1.5"/>
+        <rect x="19.5" y="39" width="4.5" height="39" rx="1.5"/>
+        <rect x="36" y="39" width="4.5" height="39" rx="1.5"/>
+        <rect x="49" y="20" width="28" height="21" rx="3" fill="none" stroke="currentColor" stroke-width="5"/>
+        <rect x="50" y="28.5" width="26" height="4.5"/>
+        <rect x="47" y="47" width="32" height="5" rx="1.5"/>
+        <path d="M56 51 L48 81 L53.5 81 L61.5 51 Z"/>
+        <path d="M66 51 L58 81 L63.5 81 L71.5 51 Z"/>
+        <path d="M73 49 L79 49 L79 75 C79 79.5 76.5 82 71.5 82 L68 82 L68 77 L71 77 C73.2 77 74 76 74 73.5 L74 49 Z"/>
+      </g>
+    </svg>
+  `;
+}
+
+if (typeof window.fixDriveUrl !== 'function') {
+  window.fixDriveUrl = (url) => {
+    if (!url || typeof url !== 'string') return url;
+    const m = url.match(/drive\.google\.com\/uc\?export=view&id=([^&]+)/);
+    if (m && m[1]) return `https://lh3.googleusercontent.com/d/${m[1]}`;
+    return url;
+  };
+}
+
+if (typeof window.openFileViewer !== 'function') {
+  window.openFileViewer = (url, title = 'Photo / Document') => {
+    if (!url || url === '#') return;
+    window.openModal(title, `
+      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
+        <img src="${escChatHtml(url)}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="${escChatHtml(url)}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
+        <a href="${escChatHtml(url)}" download="Yang_Family_Photo.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+      </div>
+    `);
+  };
+}
+
 // ==================== EMERGENCY SOS & MEDICAL CARD ====================
 window.openSosModal = () => {
   const me = window.currentUser;
   const cardsHtml = (window.appState.members || []).map(m => `
     <div class="bg-gray-50 border border-gray-200 rounded-2xl p-2.5 flex items-center justify-between gap-2">
       <div>
-        <p class="text-xs font-extrabold text-gray-900">${m.name} (@${m.nick}) <span class="text-gray-400">• ${m.fam}</span></p>
-        <p class="text-[11px] text-gray-600">Allergy: <b>${m.allergy || 'None'}</b> ${m.insurance ? `• Ins: ${m.insurance}` : ''}</p>
+        <p class="text-xs font-extrabold text-gray-900">${escChatHtml(m.name)} (@${escChatHtml(m.nick)}) <span class="text-gray-400">• ${escChatHtml(m.fam)}</span></p>
+        <p class="text-[11px] text-gray-600">Allergy: <b>${escChatHtml(m.allergy || 'None')}</b> ${m.insurance ? `• Ins: ${escChatHtml(m.insurance)}` : ''}</p>
       </div>
-      <span class="px-2.5 py-1 rounded-xl bg-red-600 text-white font-black text-xs shrink-0">${m.blood || '?'}</span>
+      <span class="px-2.5 py-1 rounded-xl bg-red-600 text-white font-black text-xs shrink-0">${escChatHtml(m.blood || '?')}</span>
     </div>
   `).join('');
 
   window.openModal('🆘 Emergency SOS & Medical Card', `
     <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-center space-y-2.5">
       <p class="text-xs font-bold text-red-800 leading-relaxed">
-        အရေးပေါ် အခြေအနေ ကြုံတွေ့ပါက အောက်ပါခလုတ်ကို နှိပ်ပါ — သင့်လက်ရှိ GPS တည်နေရာ၊ သွေးအမျိုးအစား (<b>${me.blood || '-'}</b>) နှင့် မတည့်သည့်ဆေးစာရင်းကို မိသားစုဖုန်းအားလုံး၏ Lock Screen နှင့် Chat ထဲသို့ ချက်ချင်းပို့ပေးပါမည်။
+        အရေးပေါ် အခြေအနေ ကြုံတွေ့ပါက အောက်ပါခလုတ်ကို နှိပ်ပါ — သင့်လက်ရှိ GPS တည်နေရာ၊ သွေးအမျိုးအစား (<b>${escChatHtml(me.blood || '-')}</b>) နှင့် မတည့်သည့်ဆေးစာရင်းကို မိသားစုဖုန်းအားလုံး၏ Lock Screen နှင့် Chat ထဲသို့ ချက်ချင်းပို့ပေးပါမည်။
       </p>
       <button onclick="triggerEmergencySos()" class="w-full py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-[0.98] text-white font-black text-sm shadow-lg shadow-red-200">
         🆘 SEND EMERGENCY SOS ALERT NOW
@@ -43,6 +96,7 @@ window.openSosModal = () => {
 
 window.triggerEmergencySos = async () => {
   const me = window.currentUser;
+  if (!me) return;
   window.closeModal();
   const baseAlert = `🆘 EMERGENCY SOS: ${me.name} (@${me.nick}) အကူအညီ လိုအပ်နေပါသည်! Blood: ${me.blood || '-'} | Allergy: ${me.allergy || 'None'}`;
   window.broadcastFamilyPush('🆘 EMERGENCY SOS ALERT!', baseAlert);
@@ -68,14 +122,33 @@ window.triggerEmergencySos = async () => {
       }
       if (window._fbSaveLocation) {
         await window._fbSaveLocation(me.id, {
-          memberId: me.id, name: me.nick, lat, lng, active: true, expiresAt: Date.now() + 720 * 60000
+          memberId: me.id,
+          name: me.nick,
+          lat,
+          lng,
+          active: true,
+          expiresAt: Date.now() + 720 * 60000
         });
       }
     }, async () => {
       if (window._fbSendChat) {
-        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'sos', text: baseAlert, ts: Date.now() });
+        await window._fbSendChat({
+          senderId: me.id,
+          senderName: me.nick,
+          kind: 'sos',
+          text: baseAlert,
+          ts: Date.now()
+        });
       }
-    }, { enableHighAccuracy: true, timeout: 6000 });
+    }, { enableHighAccuracy: true, timeout: 7000 });
+  } else if (window._fbSendChat) {
+    await window._fbSendChat({
+      senderId: me.id,
+      senderName: me.nick,
+      kind: 'sos',
+      text: baseAlert,
+      ts: Date.now()
+    });
   }
 };
 
@@ -205,6 +278,7 @@ function updatePinDots() {
   document.querySelectorAll('.pin-dot').forEach((dot, idx) => dot.classList.toggle('bg-red-600', idx < pinBuffer.length));
 }
 
+// Keep Notification Bell Green whenever permission is already granted
 window.syncBellIndicator = () => {
   const dot = document.getElementById('notiDot');
   if (!dot) return;
@@ -258,20 +332,26 @@ window.logoutUser = () => {
 window.navigate = (page) => {
   if (window.currentUser?.role === 'kid' && (page === 'list' || page === 'vault')) return;
   document.querySelectorAll('.page-view').forEach(p => p.classList.add('hidden'));
-  document.getElementById(`page-${page}`).classList.remove('hidden');
+  const target = document.getElementById(`page-${page}`);
+  if (target) target.classList.remove('hidden');
   document.querySelectorAll('.nav-btn').forEach(b => {
     const active = b.dataset.nav === page;
     b.classList.toggle('text-red-600', active);
     b.classList.toggle('text-gray-400', !active);
   });
   if (page === 'location') setTimeout(initOrRefreshMap, 120);
-  if (page === 'vault') window.renderVaultTab();
-  if (page === 'calendar') window.renderCalendarPage();
+  if (page === 'vault' && typeof window.renderVaultTab === 'function') window.renderVaultTab();
+  if (page === 'calendar' && typeof window.renderCalendarPage === 'function') window.renderCalendarPage();
+  if (page === 'list' && typeof window.renderListPage === 'function') window.renderListPage();
+  if (page === 'chat') {
+    const box = document.getElementById('chatMessages');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
 };
 
 window.refreshAllUI = () => {
   if (!window.currentUser) return;
-  if (window.sanitizeAppStateUrls) window.sanitizeAppStateUrls(window.appState);
+  if (typeof window.sanitizeAppStateUrls === 'function') window.sanitizeAppStateUrls(window.appState);
   window.syncBellIndicator();
 
   const famObj = window.appState.families[window.currentUser.fam] || { name: window.currentUser.fam };
@@ -279,20 +359,25 @@ window.refreshAllUI = () => {
   document.getElementById('headerUserRole').textContent = `${window.currentUser.fam} • ${window.currentUser.nick}`;
 
   const avBtn = document.getElementById('headerAvatarBtn');
-  if (window.currentUser.avatar) avBtn.innerHTML = `<img src="${window.currentUser.avatar}" class="w-full h-full object-cover" />`;
-  else avBtn.textContent = window.currentUser.nick.charAt(0).toUpperCase();
+  if (window.currentUser.avatar) {
+    avBtn.innerHTML = `<img src="${escChatHtml(window.fixDriveUrl(window.currentUser.avatar))}" class="w-full h-full object-cover" />`;
+  } else {
+    avBtn.textContent = (window.currentUser.nick || 'Y').charAt(0).toUpperCase();
+  }
 
   window.renderCoverCarousel();
-  window.renderNewsTicker();
-  window.renderListPage();
-  window.renderCalendarPage();
-  if (!document.getElementById('page-vault').classList.contains('hidden')) window.renderVaultTab();
+  if (typeof window.renderNewsTicker === 'function') window.renderNewsTicker();
+  if (typeof window.renderListPage === 'function') window.renderListPage();
+  if (typeof window.renderCalendarPage === 'function') window.renderCalendarPage();
+  if (!document.getElementById('page-vault').classList.contains('hidden') && typeof window.renderVaultTab === 'function') {
+    window.renderVaultTab();
+  }
 };
 
 window.editFamilyName = () => {
   const cur = window.appState.families[window.currentUser.fam]?.name || '';
   window.openModal('Edit Family Name', `
-    <input id="inpFamName" type="text" value="${cur}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
+    <input id="inpFamName" type="text" value="${escChatHtml(cur)}" class="w-full border border-gray-300 rounded-xl p-3 text-sm font-bold" />
     <button onclick="saveFamName()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold">Save</button>
   `);
 };
@@ -308,6 +393,7 @@ window.renderCoverCarousel = () => {
   if (coverIndex >= covers.length) coverIndex = 0;
   const item = covers[coverIndex];
   const box = document.getElementById('coverSlideImg');
+  if (!box) return;
   box.classList.add('relative', 'overflow-hidden');
 
   const contentRow = box.querySelector('div:last-of-type');
@@ -356,7 +442,7 @@ window.renderCoverCarousel = () => {
   const zoom = item.zoom !== undefined ? Number(item.zoom) : 100;
 
   if (item.img) {
-    bgImg.src = item.img;
+    bgImg.src = window.fixDriveUrl(item.img);
     bgImg.style.display = 'block';
     bgImg.style.objectPosition = `${posX}% ${posY}%`;
     bgImg.style.transform = `scale(${zoom / 100})`;
@@ -389,9 +475,9 @@ window.openCoverManager = () => {
       <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
           <div class="w-11 h-11 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
-            ${c.img ? `<img src="${c.img}" style="object-position:${posX}% ${posY}%" class="w-full h-full object-cover" />` : idx + 1}
+            ${c.img ? `<img src="${escChatHtml(window.fixDriveUrl(c.img))}" style="object-position:${posX}% ${posY}%" class="w-full h-full object-cover" />` : idx + 1}
           </div>
-          <input type="text" value="${c.caption}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full min-w-0" />
+          <input type="text" value="${escChatHtml(c.caption)}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full min-w-0" />
         </div>
         <div class="flex items-center gap-1 shrink-0">
           ${c.img ? `<button onclick="openCoverAdjuster(${idx})" class="px-2 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-extrabold text-[11px]">🎯 ချိန်မည်</button>` : ''}
@@ -425,7 +511,7 @@ window.openCoverAdjuster = (idx) => {
 
   window.openModal(`🎯 Adjust Cover Photo (${idx + 1})`, `
     <div id="adjPreviewBox" style="touch-action: none;" class="relative w-full h-44 rounded-3xl overflow-hidden bg-red-950 border-2 border-red-300 shadow-inner select-none">
-      <img id="adjPreviewImg" src="${c.img}" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
+      <img id="adjPreviewImg" src="${escChatHtml(window.fixDriveUrl(c.img))}" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
       <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.05));"></div>
       <span class="absolute top-2.5 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] font-bold px-2.5 py-1 rounded-full pointer-events-none">✋ လက်ဖြင့် ဆွဲရွှေ့နိုင်ပါသည်</span>
     </div>
@@ -513,7 +599,9 @@ window.addNewCoverPhoto = async (e) => {
 // ==================== FAMILY CHAT (MINUTE-GROUPED TIMESTAMPS + CLICKABLE SOS MAPS) ====================
 function formatChatMinute(ts) {
   if (!ts) return '';
-  const d = new Date(ts);
+  const ms = typeof ts === 'number' ? ts : (ts.toMillis ? ts.toMillis() : Number(ts));
+  if (!ms || isNaN(ms)) return '';
+  const d = new Date(ms);
   const now = new Date();
   const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const isToday = d.toDateString() === now.toDateString();
@@ -521,49 +609,62 @@ function formatChatMinute(ts) {
   return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} • ${timeStr}`;
 }
 
-function linkifyText(str = '') {
-  return str.replace(/(https?:\/\/[^\s<]+)/g, (url) =>
+function linkifySafeText(rawText = '') {
+  const safe = escChatHtml(rawText);
+  return safe.replace(/(https?:\/\/[^\s<]+)/g, (url) =>
     `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline font-bold break-all">${url}</a>`
   );
 }
 
+window.viewChatPhoto = (idx) => {
+  const m = window._lastChatList?.[idx];
+  if (m && m.mediaUrl) window.openFileViewer(m.mediaUrl, `${m.senderName || 'Family'} — Photo`);
+};
+
 window.renderChatMessagesList = (msgs) => {
+  window._lastChatList = msgs || [];
   const box = document.getElementById('chatMessages');
+  if (!box) return;
   box.innerHTML = '';
   let lastShownMinute = '';
 
-  msgs.forEach(m => {
+  window._lastChatList.forEach((m, idx) => {
     const minuteLabel = formatChatMinute(m.ts);
-    const showTimeHeader = minuteLabel && minuteLabel !== lastShownMinute;
+    const showTimeHeader = Boolean(minuteLabel && minuteLabel !== lastShownMinute);
     if (showTimeHeader) lastShownMinute = minuteLabel;
 
     const isMe = m.senderId === window.currentUser?.id;
-    const senderObj = window.appState.members.find(x => x.id === m.senderId);
+    const senderObj = (window.appState.members || []).find(x => x.id === m.senderId);
     const avHtml = senderObj?.avatar
-      ? `<img src="${senderObj.avatar}" class="w-7 h-7 rounded-full object-cover shrink-0" />`
-      : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${(m.senderName || 'Y')[0]}</div>`;
+      ? `<img src="${escChatHtml(window.fixDriveUrl(senderObj.avatar))}" class="w-7 h-7 rounded-full object-cover shrink-0" />`
+      : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${escChatHtml((m.senderName || 'Y')[0])}</div>`;
 
     let contentHtml = '';
     if (m.kind === 'photo') {
-      contentHtml = `<img src="${m.mediaUrl}" onclick="openFileViewer('${m.mediaUrl}', 'Chat Photo')" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />`;
+      const imgUrl = escChatHtml(window.fixDriveUrl(m.mediaUrl || ''));
+      contentHtml = `<img src="${imgUrl}" onclick="viewChatPhoto(${idx})" onload="const b=document.getElementById('chatMessages');if(b)b.scrollTop=b.scrollHeight;" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />`;
     } else if (m.kind === 'voice') {
-      contentHtml = `<audio controls src="${m.mediaUrl}" class="h-8 w-48 mt-1"></audio>`;
-    } else if (m.kind === 'sos') {
-      const mapHref = m.mapsUrl || (m.lat && m.lng ? `https://maps.google.com/?q=${m.lat},${m.lng}` : '');
+      contentHtml = `<audio controls src="${escChatHtml(m.mediaUrl || '')}" class="h-8 w-48 mt-1"></audio>`;
+    } else if (m.kind === 'sos' || (m.text && m.text.includes('EMERGENCY SOS'))) {
+      let mapHref = m.mapsUrl || (m.lat && m.lng ? `https://maps.google.com/?q=${m.lat},${m.lng}` : '');
+      if (!mapHref && m.text) {
+        const matchUrl = m.text.match(/https?:\/\/maps\.google\.com\/[^\s]+/);
+        if (matchUrl) mapHref = matchUrl[0];
+      }
       contentHtml = `
-        <p class="text-xs font-bold leading-relaxed break-words">${linkifyText(m.text || '')}</p>
+        <p class="text-xs font-bold leading-relaxed break-words">${linkifySafeText(m.text || '')}</p>
         ${mapHref ? `
-          <a href="${mapHref}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl ${isMe ? 'bg-white text-red-600' : 'bg-red-600 text-white'} font-extrabold text-[11px] shadow-xs">
+          <a href="${escChatHtml(mapHref)}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl ${isMe ? 'bg-white text-red-600' : 'bg-red-600 text-white'} font-extrabold text-[11px] shadow-xs">
             📍 Open Location in Google Maps
           </a>
         ` : ''}
       `;
     } else {
-      contentHtml = `<p class="text-xs leading-relaxed break-words">${linkifyText(m.text || '')}</p>`;
+      contentHtml = `<p class="text-xs leading-relaxed break-words">${linkifySafeText(m.text || '')}</p>`;
     }
 
     const timeRowHtml = showTimeHeader
-      ? `<div class="text-center my-1.5"><span class="text-[10px] text-gray-400/90 font-medium px-2 py-0.5 rounded-full bg-gray-100/80">${minuteLabel}</span></div>`
+      ? `<div class="text-center my-1.5"><span class="text-[10px] text-gray-400/90 font-medium px-2.5 py-0.5 rounded-full bg-gray-200/60">${escChatHtml(minuteLabel)}</span></div>`
       : '';
 
     box.innerHTML += `
@@ -571,7 +672,7 @@ window.renderChatMessagesList = (msgs) => {
       <div class="flex items-end gap-2 ${isMe ? 'flex-row-reverse' : ''}">
         ${avHtml}
         <div class="max-w-[75%] rounded-2xl px-3.5 py-2 shadow-2xs ${isMe ? 'bg-red-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-900 rounded-bl-none'}">
-          ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${m.senderName}</p>` : ''}
+          ${!isMe ? `<p class="text-[10px] font-bold text-red-600 mb-0.5">${escChatHtml(m.senderName || 'Member')}</p>` : ''}
           ${contentHtml}
         </div>
       </div>`;
@@ -584,14 +685,30 @@ window.sendChatText = async () => {
   const text = inp.value.trim();
   if (!text) return;
   inp.value = '';
-  if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'text', text, ts: Date.now() });
+  if (window._fbSendChat) {
+    await window._fbSendChat({
+      senderId: window.currentUser.id,
+      senderName: window.currentUser.nick,
+      kind: 'text',
+      text,
+      ts: Date.now()
+    });
+  }
   window.broadcastFamilyPush(`💬 ${window.currentUser.nick}`, text);
 };
 
 window.sendChatPhoto = async (e) => {
   const file = e.target.files[0]; if (!file) return;
   const url = await window.uploadFileOrCompress(file, 'Chat');
-  if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'photo', mediaUrl: url, ts: Date.now() });
+  if (window._fbSendChat) {
+    await window._fbSendChat({
+      senderId: window.currentUser.id,
+      senderName: window.currentUser.nick,
+      kind: 'photo',
+      mediaUrl: url,
+      ts: Date.now()
+    });
+  }
   window.broadcastFamilyPush(`📷 ${window.currentUser.nick}`, 'Sent a photo in Family Chat');
 };
 
@@ -608,7 +725,15 @@ window.toggleVoiceRec = async () => {
       const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/mp4' });
       const reader = new FileReader();
       reader.onloadend = async () => {
-        if (window._fbSendChat) await window._fbSendChat({ senderId: window.currentUser.id, senderName: window.currentUser.nick, kind: 'voice', mediaUrl: reader.result, ts: Date.now() });
+        if (window._fbSendChat) {
+          await window._fbSendChat({
+            senderId: window.currentUser.id,
+            senderName: window.currentUser.nick,
+            kind: 'voice',
+            mediaUrl: reader.result,
+            ts: Date.now()
+          });
+        }
         window.broadcastFamilyPush(`🎤 ${window.currentUser.nick}`, 'Sent a voice message');
       };
       reader.readAsDataURL(blob);
@@ -646,7 +771,7 @@ window.updateMapPins = () => {
   const entries = Object.values(window.liveLocations);
   entries.forEach(loc => {
     mapMarkers[loc.memberId] = L.marker([loc.lat, loc.lng]).addTo(mapInstance)
-      .bindPopup(`<b>${loc.name}</b><br><a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" style="color:#DC2626;font-weight:bold;">Open in Google Maps</a>`);
+      .bindPopup(`<b>${escChatHtml(loc.name)}</b><br><a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" style="color:#DC2626;font-weight:bold;">Open in Google Maps</a>`);
   });
   if (entries.length) mapInstance.setView([entries[0].lat, entries[0].lng], 13);
 };
@@ -686,11 +811,14 @@ window.stopMyLocation = async () => {
 
 window.renderActiveSharers = () => {
   const list = Object.values(window.liveLocations);
-  document.getElementById('homeLocBadge').textContent = `${list.length} Live`;
-  document.getElementById('activeSharersList').innerHTML = list.map(l => `
+  const badge = document.getElementById('homeLocBadge');
+  if (badge) badge.textContent = `${list.length} Live`;
+  const box = document.getElementById('activeSharersList');
+  if (!box) return;
+  box.innerHTML = list.map(l => `
     <div class="bg-white border border-emerald-200 rounded-2xl p-3 flex items-center justify-between">
       <div>
-        <p class="text-xs font-extrabold text-gray-900">📍 ${l.name} (Sharing Live)</p>
+        <p class="text-xs font-extrabold text-gray-900">📍 ${escChatHtml(l.name)} (Sharing Live)</p>
         <p class="text-[11px] text-gray-500">${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}</p>
       </div>
       <a href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" class="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Google Maps</a>
@@ -702,15 +830,15 @@ window.renderActiveSharers = () => {
 window.openAdminSettings = () => {
   const adultRows = window.appState.members.filter(m => m.role === 'adult').map(m => `
     <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
-      <p class="font-bold text-gray-900">${m.name} (@${m.nick}) — ${m.fam}</p>
-      <input type="email" value="${m.email || ''}" onchange="updateMemberEmail('${m.id}', this.value)" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="mt-1 w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs" />
+      <p class="font-bold text-gray-900">${escChatHtml(m.name)} (@${escChatHtml(m.nick)}) — ${escChatHtml(m.fam)}</p>
+      <input type="email" value="${escChatHtml(m.email || '')}" onchange="updateMemberEmail('${m.id}', this.value)" placeholder="Gmail လိပ်စာ ထည့်ပါ..." class="mt-1 w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs" />
     </div>
   `).join('');
 
   window.openModal('⚙️ Family Admin Settings', `
     <div class="space-y-2">
       <p class="font-extrabold text-red-600">1. Google Apps Script URL (Drive, Noti & Backup)</p>
-      <input id="inpScriptUrl" type="url" value="${window.appState.appsScriptUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs" />
+      <input id="inpScriptUrl" type="url" value="${escChatHtml(window.appState.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs" />
       <div class="grid grid-cols-2 gap-2">
         <button onclick="saveScriptUrl()" class="py-2 rounded-xl bg-gray-900 text-white font-bold">Save URL</button>
         <button onclick="triggerManualBackup()" class="py-2 rounded-xl bg-emerald-600 text-white font-bold">☁️ Backup Now</button>
@@ -766,7 +894,7 @@ window.enablePushNotifications = () => {
 
 // Inject Geometric "楊" Logos into UI Containers
 function renderBrandLogos() {
-  if (!window.getYangLogoSvg) return;
+  if (typeof window.getYangLogoSvg !== 'function') return;
   const pushLogo = document.getElementById('pushLogoBox');
   const loginLogo = document.getElementById('loginLogoBox');
   const headerLogo = document.getElementById('headerLogoBtn');
@@ -778,7 +906,7 @@ function renderBrandLogos() {
 // INSTANT SYNCHRONOUS BOOTSTRAP
 renderBrandLogos();
 initGoogleSignInButton();
-window.setLang(window.currentLang);
+if (typeof window.setLang === 'function') window.setLang(window.currentLang);
 window.syncBellIndicator();
 const _savedSessionId = localStorage.getItem('yang_session_id');
 if (_savedSessionId) {
