@@ -1108,9 +1108,12 @@ window.openAdminSettings = () => {
 
   window.openModal('⚙️ Family Admin Settings', `
     <div class="space-y-2">
-      <p class="font-extrabold text-red-600">1. Google Apps Script URL & Drive Sync (Pull Out / Pull In)</p>
+      <p class="font-extrabold text-red-600">1. Google Apps Script URL & Drive Sync</p>
       <input id="inpScriptUrl" type="url" value="${escChatHtml(window.appState.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
-      <button type="button" onclick="saveScriptUrl()" class="w-full py-2 rounded-xl bg-gray-900 text-white font-bold">Save Apps Script URL</button>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="saveScriptUrl()" class="py-2 rounded-xl bg-gray-900 text-white font-bold">Save URL</button>
+        <button type="button" onclick="triggerTestServerPush()" class="py-2 rounded-xl bg-red-600 text-white font-bold">🔔 Test Push Noti</button>
+      </div>
 
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button type="button" onclick="triggerDrivePullOut()" class="py-2.5 px-2 rounded-xl bg-emerald-600 text-white font-extrabold text-[11px] leading-tight">
@@ -1132,6 +1135,32 @@ window.openAdminSettings = () => {
       ${kidRows}
     </div>
   `);
+};
+
+window.triggerTestServerPush = async () => {
+  if (!window.appState.appsScriptUrl) {
+    window.showPushBanner('URL Required', 'Google Apps Script URL အရင်ထည့်ပါ');
+    return;
+  }
+  window.showPushBanner('Testing Push...', 'Server မှ မိသားစုဖုန်းများဆီ Push Noti စမ်းပို့နေပါသည်...');
+  try {
+    const res = await fetch(window.appState.appsScriptUrl, {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'testNotify',
+        title: '🔔 楊家 Family Push Test',
+        body: `${window.currentUser?.nick || 'Admin'} မှ Push Notification စမ်းသပ်ပေးပို့လိုက်ပါသည်`
+      })
+    });
+    const data = await res.json();
+    if (data?.ok) {
+      window.showPushBanner('Push Result', `Tokens: ${data.totalTokens || 0} ခုတွေ့ရှိပြီး ${data.sentCount || 0} ဖုန်းဆီ ပို့ပြီးပါပြီ ${data.error || data.lastErr || ''}`);
+    } else {
+      window.showPushBanner('Push Error', data?.error || 'Server Error');
+    }
+  } catch (e) {
+    window.showPushBanner('Network Error', 'Apps Script URL သို့ ချိတ်ဆက်မရပါ (New Version Deploy ပြန်လုပ်ပါ)');
+  }
 };
 
 window.toggleEditMemberEmail = (mId) => {
