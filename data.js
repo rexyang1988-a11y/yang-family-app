@@ -53,7 +53,7 @@ const MM_HOLIDAYS = [
 ];
 
 const DEFAULT_STATE = {
-  appsScriptUrl: "",
+  appsScriptUrl: localStorage.getItem('yang_apps_script_url') || "",
   vaultPin: "8888",
   families: {
     "FAM-01": { name: "Grandparents (U Tun Thein)" },
@@ -141,6 +141,13 @@ window.getDriveDownloadUrl = (url) => {
 
 window.sanitizeAppStateUrls = (st) => {
   if (!st) return st;
+  const savedUrl = localStorage.getItem('yang_apps_script_url') || '';
+  if (st.appsScriptUrl && st.appsScriptUrl.trim()) {
+    try { localStorage.setItem('yang_apps_script_url', st.appsScriptUrl.trim()); } catch (e) {}
+  } else if (savedUrl) {
+    st.appsScriptUrl = savedUrl;
+  }
+
   if (!st.vaultPin) st.vaultPin = "8888";
   if (!Array.isArray(st.sharedDocs)) st.sharedDocs = JSON.parse(JSON.stringify(DEFAULT_STATE.sharedDocs));
   if (!Array.isArray(st.spaces)) st.spaces = ["Living Room", "Master Bedroom", "Kitchen"];
@@ -389,8 +396,17 @@ window.uploadFileOrCompress = async (file, folder) => {
   const isAvatar = folder === 'Avatars';
   window.showPushBanner('Uploading...', `${file.name} ကို သိမ်းဆည်းနေပါသည်...`);
 
+  // Avatars: Store compact 200x200 (~10KB) directly so EVERY iPhone sees it immediately with 0 Safari cross-site blocking
+  if (isImage && isAvatar) {
+    const avatarDataUrl = await compressImageToDataUrl(file, 200, 0.74);
+    if (avatarDataUrl) {
+      window.showPushBanner('Profile Updated', 'Profile ပုံ အသစ်ပြောင်းလဲပြီးပါပြီ');
+      return avatarDataUrl;
+    }
+  }
+
   if (isImage) {
-    const compressedDataUrl = await compressImageToDataUrl(file, isAvatar ? 256 : 1000, isAvatar ? 0.76 : 0.78);
+    const compressedDataUrl = await compressImageToDataUrl(file, 1000, 0.78);
     if (compressedDataUrl && window.appState.appsScriptUrl) {
       try {
         const cleanName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
