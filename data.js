@@ -171,8 +171,8 @@ window.sanitizeAppStateUrls = (st) => {
   });
   (st.vehicles || []).forEach(v => {
     if (v.photo) v.photo = window.fixDriveUrl(v.photo, false);
-    if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl, false);
-    if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl, false);
+    if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl, /\.pdf$/i.test(v.wheelTaxUrl));
+    if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl, /\.pdf$/i.test(v.insuranceUrl));
   });
   (st.appliances || []).forEach(a => {
     if (!a.space) a.space = "Living Room";
@@ -316,29 +316,44 @@ window.openModal = (title, html) => {
 };
 window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
 
-// ==================== FULL IN-APP PDF & PHOTO PREVIEWER + DOWNLOAD ====================
+// ==================== iOS SAFARI COMPATIBLE PDF & PHOTO VIEWER + DOWNLOAD ====================
+window.triggerDirectDownload = (url, fileName = 'Yang_Family_File') => {
+  if (!url || url === '#') return;
+  const driveId = window.extractDriveFileId(url);
+  if (url.startsWith('data:')) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+  const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
+  window.open(dlUrl, '_blank', 'noopener,noreferrer');
+};
+
 window.openFileViewer = (url, title = 'Document / Photo') => {
   if (!url || url === '#') return;
   const driveId = window.extractDriveFileId(url);
   const isPdf = /\.pdf$/i.test(title) || /\.pdf$/i.test(url) || url.startsWith('data:application/pdf') || /\/file\/d\//.test(url);
 
   if (isPdf) {
-    const previewSrc = driveId
-      ? `https://drive.google.com/file/d/${driveId}/preview`
+    // Use Google Docs gview + Drive preview so iPhone Safari PWA renders PDF reliably
+    const rawDriveFile = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
+    const gviewSrc = driveId
+      ? `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawDriveFile)}`
       : url;
-    const openUrl = driveId
-      ? `https://drive.google.com/file/d/${driveId}/view`
-      : url;
-    const dlUrl = driveId
-      ? `https://drive.google.com/uc?export=download&id=${driveId}`
-      : url;
+    const driveViewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/view` : url;
+    const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : url;
 
     window.openModal(`📕 ${title}`, `
       <div class="bg-gray-100 rounded-2xl overflow-hidden border border-gray-200 h-[56dvh] relative">
-        <iframe src="${previewSrc}" class="w-full h-full border-0" allow="autoplay"></iframe>
+        <iframe src="${gviewSrc}" class="w-full h-full border-0"></iframe>
       </div>
-      <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${openUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">↗ Full Screen</a>
+      <p class="text-[10px] text-gray-500 text-center">PDF စာမျက်နှာ မပေါ်ပါက အောက်ပါ <b>Open PDF</b> သို့မဟုတ် <b>Download PDF</b> ကို နှိပ်ဖွင့်ပါ</p>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <a href="${driveViewUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-900 text-white font-bold text-center">↗ Open PDF</a>
         <a href="${dlUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download PDF</a>
       </div>
     `);
@@ -380,7 +395,7 @@ window.broadcastFamilyPush = (title, body) => {
   } catch (e) {}
 };
 
-function compressImageToDataUrl(file, maxDim = 1000, quality = 0.78) {
+function compressImageToDataUrl(file, maxDim = 640, quality = 0.68) {
   return new Promise((resolve) => {
     const img = new Image();
     const objUrl = URL.createObjectURL(file);
@@ -400,12 +415,13 @@ function compressImageToDataUrl(file, maxDim = 1000, quality = 0.78) {
 }
 
 window.uploadFileOrCompress = async (file, folder) => {
+  if (!file) return '';
   const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
   const isAvatar = folder === 'Avatars';
   window.showPushBanner('Uploading...', `${file.name} ကို သိမ်းဆည်းနေပါသည်...`);
 
   if (isImage && isAvatar) {
-    const avatarDataUrl = await compressImageToDataUrl(file, 200, 0.74);
+    const avatarDataUrl = await compressImageToDataUrl(file, 200, 0.72);
     if (avatarDataUrl) {
       window.showPushBanner('Profile Updated', 'Profile ပုံ အသစ်ပြောင်းလဲပြီးပါပြီ');
       return avatarDataUrl;
@@ -413,7 +429,8 @@ window.uploadFileOrCompress = async (file, folder) => {
   }
 
   if (isImage) {
-    const compressedDataUrl = await compressImageToDataUrl(file, 1000, 0.78);
+    // Compact 640px (~40KB) so it NEVER exceeds Firestore size limits even when saved directly
+    const compressedDataUrl = await compressImageToDataUrl(file, 640, 0.68);
     if (compressedDataUrl && window.appState.appsScriptUrl) {
       try {
         const cleanName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
@@ -429,17 +446,18 @@ window.uploadFileOrCompress = async (file, folder) => {
         });
         const data = await res.json();
         if (data?.url) {
-          window.showPushBanner('Uploaded', 'Google Drive သို့ ပုံတင်ပြီးပါပြီ');
+          window.showPushBanner('Uploaded ✓', 'Google Drive သို့ ပုံတင်ပြီးပါပြီ');
           return window.fixDriveUrl(data.url, false);
         }
       } catch (e) {}
     }
     if (compressedDataUrl) {
-      window.showPushBanner('Saved', 'ပုံသိမ်းဆည်းပြီးပါပြီ');
+      window.showPushBanner('Saved ✓', 'ပုံသိမ်းဆည်းပြီးပါပြီ');
       return compressedDataUrl;
     }
   }
 
+  // PDF & Documents -> Upload to Google Drive via Apps Script
   if (window.appState.appsScriptUrl) {
     try {
       const base64 = await new Promise((resolve, reject) => {
@@ -460,7 +478,7 @@ window.uploadFileOrCompress = async (file, folder) => {
       });
       const data = await res.json();
       if (data?.url) {
-        window.showPushBanner('Uploaded', 'Google Drive သို့ PDF/ဖိုင် တင်ပြီးပါပြီ');
+        window.showPushBanner('Uploaded ✓', 'Google Drive သို့ PDF တင်ပြီးပါပြီ');
         return window.fixDriveUrl(data.url, true);
       }
     } catch (e) {}
