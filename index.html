@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="楊家 Family" />
   <title>楊家 YANG FAMILY — Digital Vault & Management</title>
-  <link rel="manifest" href="./manifest.json?v=9" />
+  <link rel="manifest" href="./manifest.json?v=10" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Cg fill='%23FFFFFF'%3E%3Crect x='118' y='152' width='108' height='22' rx='6'/%3E%3Crect x='161' y='104' width='22' height='304' rx='6'/%3E%3Crect x='122' y='198' width='20' height='190' rx='6'/%3E%3Crect x='202' y='198' width='20' height='190' rx='6'/%3E%3Crect x='254' y='110' width='134' height='104' rx='12' fill='none' stroke='%23FFFFFF' stroke-width='22'/%3E%3Crect x='262' y='152' width='118' height='20'/%3E%3Crect x='244' y='242' width='154' height='22' rx='6'/%3E%3Cpath d='M286 260 L248 398 L272 398 L310 260 Z'/%3E%3Cpath d='M332 260 L294 398 L318 398 L356 260 Z'/%3E%3Cpath d='M364 252 L392 252 L392 372 C392 392 380 402 358 402 L342 402 L342 380 L356 380 C366 380 370 375 370 364 L370 252 Z'/%3E%3C/g%3E%3C/svg%3E" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -399,6 +399,9 @@
 
           <!-- Default: Push-to-Talk Mic Button (Hold to Talk, Release to Send) -->
           <button id="chatMicBtn" type="button"
+            ontouchstart="startPushToTalk(event)"
+            ontouchend="endPushToTalk(event)"
+            ontouchcancel="endPushToTalk(event)"
             onpointerdown="startPushToTalk(event)"
             onpointerup="endPushToTalk(event)"
             onpointercancel="endPushToTalk(event)"
@@ -480,11 +483,11 @@
     </div>
   </div>
 
-  <!-- MODULAR SCRIPT FILES (v=9) -->
-  <script src="./data.js?v=9"></script>
-  <script src="./calendar.js?v=9"></script>
-  <script src="./vault.js?v=9"></script>
-  <script src="./chat-sos.js?v=9"></script>
-  <script type="module" src="./firebase-sync.js?v=9"></script>
+  <!-- MODULAR SCRIPT FILES (v=10) -->
+  <script src="./data.js?v=10"></script>
+  <script src="./calendar.js?v=10"></script>
+  <script src="./vault.js?v=10"></script>
+  <script src="./chat-sos.js?v=10"></script>
+  <script type="module" src="./firebase-sync.js?v=10"></script>
 </body>
 </html>
