@@ -10,6 +10,9 @@ let mediaRecorder = null;
 let audioChunks = [];
 let recInterval = null;
 let recSeconds = 0;
+let pttActive = false;
+let pttStartTime = 0;
+let pttCancelled = false;
 let gsiReady = false;
 
 function escChatHtml(str) {
@@ -21,7 +24,6 @@ function escChatHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-// Fallback Geometric "楊" Brand Logo SVG & Drive URL Fixer
 if (typeof window.getYangLogoSvg !== 'function') {
   window.getYangLogoSvg = (sizeClass = "w-9 h-9") => `
     <svg class="${sizeClass}" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -44,24 +46,10 @@ if (typeof window.getYangLogoSvg !== 'function') {
 if (typeof window.fixDriveUrl !== 'function') {
   window.fixDriveUrl = (url) => {
     if (!url || typeof url !== 'string') return url;
-    const m = url.match(/drive\.google\.com\/uc\?export=view&id=([^&]+)/);
-    if (m && m[1]) return `https://lh3.googleusercontent.com/d/${m[1]}`;
+    if (url.startsWith('data:')) return url;
+    let m = url.match(/lh3\.googleusercontent\.com\/d\/([^/?&#]+)/) || url.match(/[?&]id=([^&]+)/) || url.match(/\/file\/d\/([^/]+)/);
+    if (m && m[1]) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1000`;
     return url;
-  };
-}
-
-if (typeof window.openFileViewer !== 'function') {
-  window.openFileViewer = (url, title = 'Photo / Document') => {
-    if (!url || url === '#') return;
-    window.openModal(title, `
-      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
-        <img src="${escChatHtml(url)}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
-      </div>
-      <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${escChatHtml(url)}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
-        <a href="${escChatHtml(url)}" download="Yang_Family_Photo.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
-      </div>
-    `);
   };
 }
 
@@ -132,23 +120,11 @@ window.triggerEmergencySos = async () => {
       }
     }, async () => {
       if (window._fbSendChat) {
-        await window._fbSendChat({
-          senderId: me.id,
-          senderName: me.nick,
-          kind: 'sos',
-          text: baseAlert,
-          ts: Date.now()
-        });
+        await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'sos', text: baseAlert, ts: Date.now() });
       }
     }, { enableHighAccuracy: true, timeout: 7000 });
   } else if (window._fbSendChat) {
-    await window._fbSendChat({
-      senderId: me.id,
-      senderName: me.nick,
-      kind: 'sos',
-      text: baseAlert,
-      ts: Date.now()
-    });
+    await window._fbSendChat({ senderId: me.id, senderName: me.nick, kind: 'sos', text: baseAlert, ts: Date.now() });
   }
 };
 
@@ -278,7 +254,6 @@ function updatePinDots() {
   document.querySelectorAll('.pin-dot').forEach((dot, idx) => dot.classList.toggle('bg-red-600', idx < pinBuffer.length));
 }
 
-// Keep Notification Bell Green whenever permission is already granted
 window.syncBellIndicator = () => {
   const dot = document.getElementById('notiDot');
   if (!dot) return;
@@ -321,6 +296,7 @@ window.completeLogin = (member) => {
 
 window.logoutUser = () => {
   window.currentUser = null;
+  window._vaultUnlockedUntil = 0;
   localStorage.removeItem('yang_session_id');
   if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect();
   if (window._fbSignOut) window._fbSignOut();
@@ -328,9 +304,8 @@ window.logoutUser = () => {
   document.getElementById('loginView').classList.remove('hidden');
 };
 
-// ==================== NAVIGATION & UI REFRESH ====================
-window.navigate = (page) => {
-  if (window.currentUser?.role === 'kid' && (page === 'list' || page === 'vault')) return;
+// ==================== NAVIGATION & UI REFRESH (WITH VAULT SECURITY GATE) ====================
+function _performPageSwitch(page) {
   document.querySelectorAll('.page-view').forEach(p => p.classList.add('hidden'));
   const target = document.getElementById(`page-${page}`);
   if (target) target.classList.remove('hidden');
@@ -344,9 +319,19 @@ window.navigate = (page) => {
   if (page === 'calendar' && typeof window.renderCalendarPage === 'function') window.renderCalendarPage();
   if (page === 'list' && typeof window.renderListPage === 'function') window.renderListPage();
   if (page === 'chat') {
+    window.updateChatActionBtn();
     const box = document.getElementById('chatMessages');
     if (box) box.scrollTop = box.scrollHeight;
   }
+}
+
+window.navigate = (page) => {
+  if (window.currentUser?.role === 'kid' && (page === 'list' || page === 'vault')) return;
+  if (page === 'vault' && typeof window.requireVaultUnlock === 'function') {
+    window.requireVaultUnlock(() => _performPageSwitch('vault'));
+    return;
+  }
+  _performPageSwitch(page);
 };
 
 window.refreshAllUI = () => {
@@ -354,15 +339,19 @@ window.refreshAllUI = () => {
   if (typeof window.sanitizeAppStateUrls === 'function') window.sanitizeAppStateUrls(window.appState);
   window.syncBellIndicator();
 
-  const famObj = window.appState.families[window.currentUser.fam] || { name: window.currentUser.fam };
+  const latestMe = (window.appState.members || []).find(m => m.id === window.currentUser.id) || window.currentUser;
+  window.currentUser = latestMe;
+
+  const famObj = window.appState.families[latestMe.fam] || { name: latestMe.fam };
   document.getElementById('headerFamilyName').textContent = famObj.name;
-  document.getElementById('headerUserRole').textContent = `${window.currentUser.fam} • ${window.currentUser.nick}`;
+  document.getElementById('headerUserRole').textContent = `${latestMe.fam} • ${latestMe.nick}`;
 
   const avBtn = document.getElementById('headerAvatarBtn');
-  if (window.currentUser.avatar) {
-    avBtn.innerHTML = `<img src="${escChatHtml(window.fixDriveUrl(window.currentUser.avatar))}" class="w-full h-full object-cover" />`;
+  if (latestMe.avatar) {
+    const safeAv = escChatHtml(window.fixDriveUrl(latestMe.avatar));
+    avBtn.innerHTML = `<img src="${safeAv}" referrerpolicy="no-referrer" onerror="this.parentElement.textContent='${escChatHtml((latestMe.nick || 'Y')[0])}'" class="w-full h-full object-cover" />`;
   } else {
-    avBtn.textContent = (window.currentUser.nick || 'Y').charAt(0).toUpperCase();
+    avBtn.textContent = (latestMe.nick || 'Y').charAt(0).toUpperCase();
   }
 
   window.renderCoverCarousel();
@@ -427,6 +416,7 @@ window.renderCoverCarousel = () => {
   if (!bgImg) {
     bgImg = document.createElement('img');
     bgImg.id = 'coverBgImgTag';
+    bgImg.setAttribute('referrerpolicy', 'no-referrer');
     bgImg.className = 'absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-all duration-300';
     box.prepend(bgImg);
   }
@@ -475,7 +465,7 @@ window.openCoverManager = () => {
       <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-200 gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
           <div class="w-11 h-11 rounded-xl bg-red-600 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
-            ${c.img ? `<img src="${escChatHtml(window.fixDriveUrl(c.img))}" style="object-position:${posX}% ${posY}%" class="w-full h-full object-cover" />` : idx + 1}
+            ${c.img ? `<img src="${escChatHtml(window.fixDriveUrl(c.img))}" referrerpolicy="no-referrer" style="object-position:${posX}% ${posY}%" class="w-full h-full object-cover" />` : idx + 1}
           </div>
           <input type="text" value="${escChatHtml(c.caption)}" onchange="updateCoverCaption(${idx}, this.value)" class="text-xs font-semibold bg-white border border-gray-200 rounded-lg px-2 py-1.5 w-full min-w-0" />
         </div>
@@ -511,7 +501,7 @@ window.openCoverAdjuster = (idx) => {
 
   window.openModal(`🎯 Adjust Cover Photo (${idx + 1})`, `
     <div id="adjPreviewBox" style="touch-action: none;" class="relative w-full h-44 rounded-3xl overflow-hidden bg-red-950 border-2 border-red-300 shadow-inner select-none">
-      <img id="adjPreviewImg" src="${escChatHtml(window.fixDriveUrl(c.img))}" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
+      <img id="adjPreviewImg" src="${escChatHtml(window.fixDriveUrl(c.img))}" referrerpolicy="no-referrer" style="object-position: ${posX}% ${posY}%; transform: scale(${zoom / 100}); transform-origin: ${posX}% ${posY}%;" class="w-full h-full object-cover pointer-events-none" />
       <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.05));"></div>
       <span class="absolute top-2.5 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] font-bold px-2.5 py-1 rounded-full pointer-events-none">✋ လက်ဖြင့် ဆွဲရွှေ့နိုင်ပါသည်</span>
     </div>
@@ -596,7 +586,7 @@ window.addNewCoverPhoto = async (e) => {
   await window.saveState(); window.openCoverAdjuster(newIdx);
 };
 
-// ==================== FAMILY CHAT (MINUTE-GROUPED TIMESTAMPS + CLICKABLE SOS MAPS) ====================
+// ==================== FAMILY CHAT (TIMESTAMPS, DELETE FOR EVERYONE, PUSH-TO-TALK) ====================
 function formatChatMinute(ts) {
   if (!ts) return '';
   const ms = typeof ts === 'number' ? ts : (ts.toMillis ? ts.toMillis() : Number(ts));
@@ -616,9 +606,55 @@ function linkifySafeText(rawText = '') {
   );
 }
 
+window.deleteChatMessage = async (idx) => {
+  const m = window._lastChatList?.[idx];
+  if (!m) return;
+  if (m.senderId !== window.currentUser?.id && !window.currentUser?.isAdmin) return;
+  if (!confirm('ဤပုံ/မက်ဆေ့ချ်ကို အားလုံးဆီမှ အပြီးတိုင် ဖျက်မည်လား? (Data မကျန်အောင် ဖျက်ပါမည်)')) return;
+
+  window.closeModal();
+  window.showPushBanner('Deleting...', 'အားလုံးဆီမှ အပြီးတိုင် ဖျက်နေပါသည်...');
+
+  if (m.mediaUrl && window.appState.appsScriptUrl && typeof window.extractDriveFileId === 'function') {
+    const fileId = window.extractDriveFileId(m.mediaUrl);
+    if (fileId) {
+      try {
+        fetch(window.appState.appsScriptUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'deleteFile', fileId })
+        });
+      } catch (e) {}
+    }
+  }
+
+  if (m.id && typeof window._fbDeleteChatMsg === 'function') {
+    try {
+      await window._fbDeleteChatMsg(m.id);
+      window.showPushBanner('Deleted', 'အားလုံးဆီမှ အပြီးတိုင် ဖျက်ပြီးပါပြီ');
+    } catch (e) {
+      window.showPushBanner('Error', 'ဖျက်ရာတွင် အမှားဖြစ်နေပါသည်');
+    }
+  }
+};
+
 window.viewChatPhoto = (idx) => {
   const m = window._lastChatList?.[idx];
-  if (m && m.mediaUrl) window.openFileViewer(m.mediaUrl, `${m.senderName || 'Family'} — Photo`);
+  if (!m || !m.mediaUrl) return;
+  const fixedUrl = escChatHtml(window.fixDriveUrl(m.mediaUrl));
+  const dlUrl = escChatHtml(typeof window.getDriveDownloadUrl === 'function' ? window.getDriveDownloadUrl(m.mediaUrl) : fixedUrl);
+  const canDelete = m.senderId === window.currentUser?.id || window.currentUser?.isAdmin;
+
+  window.openModal(`${m.senderName || 'Family'} — Photo`, `
+    <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
+      <img src="${fixedUrl}" referrerpolicy="no-referrer" class="max-h-[58dvh] w-auto object-contain rounded-xl" />
+    </div>
+    <div class="grid ${canDelete ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-2">
+      <a href="${dlUrl}" download="Yang_Family_Photo.jpg" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">⬇ Download</a>
+      ${canDelete ? `<button onclick="deleteChatMessage(${idx})" class="py-2.5 rounded-xl bg-red-600 text-white font-bold">🗑️ အားလုံးဆီမှ ဖျက်မည်</button>` : ''}
+    </div>
+  `);
 };
 
 window.renderChatMessagesList = (msgs) => {
@@ -636,13 +672,21 @@ window.renderChatMessagesList = (msgs) => {
     const isMe = m.senderId === window.currentUser?.id;
     const senderObj = (window.appState.members || []).find(x => x.id === m.senderId);
     const avHtml = senderObj?.avatar
-      ? `<img src="${escChatHtml(window.fixDriveUrl(senderObj.avatar))}" class="w-7 h-7 rounded-full object-cover shrink-0" />`
+      ? `<img src="${escChatHtml(window.fixDriveUrl(senderObj.avatar))}" referrerpolicy="no-referrer" onerror="this.style.display='none'" class="w-7 h-7 rounded-full object-cover shrink-0 bg-red-100" />`
       : `<div class="w-7 h-7 rounded-full bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center shrink-0">${escChatHtml((m.senderName || 'Y')[0])}</div>`;
 
     let contentHtml = '';
     if (m.kind === 'photo') {
       const imgUrl = escChatHtml(window.fixDriveUrl(m.mediaUrl || ''));
-      contentHtml = `<img src="${imgUrl}" onclick="viewChatPhoto(${idx})" onload="const b=document.getElementById('chatMessages');if(b)b.scrollTop=b.scrollHeight;" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />`;
+      contentHtml = `
+        <div class="relative">
+          <img src="${imgUrl}" referrerpolicy="no-referrer" onclick="viewChatPhoto(${idx})" onload="const b=document.getElementById('chatMessages');if(b)b.scrollTop=b.scrollHeight;" class="rounded-xl max-h-48 object-cover mt-1 cursor-pointer" />
+          ${isMe ? `
+            <button onclick="deleteChatMessage(${idx})" class="mt-1.5 w-full py-1 rounded-lg bg-black/20 hover:bg-black/30 text-white text-[10px] font-bold flex items-center justify-center gap-1">
+              🗑️ ပုံဖျက်မည် (Delete)
+            </button>
+          ` : ''}
+        </div>`;
     } else if (m.kind === 'voice') {
       contentHtml = `<audio controls src="${escChatHtml(m.mediaUrl || '')}" class="h-8 w-48 mt-1"></audio>`;
     } else if (m.kind === 'sos' || (m.text && m.text.includes('EMERGENCY SOS'))) {
@@ -680,11 +724,30 @@ window.renderChatMessagesList = (msgs) => {
   box.scrollTop = box.scrollHeight;
 };
 
+window.updateChatActionBtn = () => {
+  const inp = document.getElementById('chatInput');
+  const micBtn = document.getElementById('chatMicBtn');
+  const sendBtn = document.getElementById('chatSendBtn');
+  if (!inp || !micBtn || !sendBtn) return;
+
+  const isTyping = document.activeElement === inp || inp.value.trim().length > 0;
+  if (isTyping) {
+    micBtn.classList.add('hidden');
+    sendBtn.classList.remove('hidden');
+  } else {
+    sendBtn.classList.add('hidden');
+    micBtn.classList.remove('hidden');
+  }
+};
+
 window.sendChatText = async () => {
   const inp = document.getElementById('chatInput');
   const text = inp.value.trim();
   if (!text) return;
   inp.value = '';
+  inp.blur();
+  window.updateChatActionBtn();
+
   if (window._fbSendChat) {
     await window._fbSendChat({
       senderId: window.currentUser.id,
@@ -699,6 +762,7 @@ window.sendChatText = async () => {
 
 window.sendChatPhoto = async (e) => {
   const file = e.target.files[0]; if (!file) return;
+  e.target.value = '';
   const url = await window.uploadFileOrCompress(file, 'Chat');
   if (window._fbSendChat) {
     await window._fbSendChat({
@@ -712,16 +776,36 @@ window.sendChatPhoto = async (e) => {
   window.broadcastFamilyPush(`📷 ${window.currentUser.nick}`, 'Sent a photo in Family Chat');
 };
 
-window.toggleVoiceRec = async () => {
-  if (mediaRecorder && mediaRecorder.state === 'recording') { window.stopAndSendVoice(); return; }
+window.startPushToTalk = async (e) => {
+  if (e && e.cancelable) e.preventDefault();
+  if (pttActive) return;
+
+  pttActive = true;
+  pttCancelled = false;
+  pttStartTime = Date.now();
+
+  const micBtn = document.getElementById('chatMicBtn');
+  if (micBtn) micBtn.classList.add('scale-110', 'ring-4', 'ring-red-200');
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!pttActive) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
     audioChunks = [];
     mediaRecorder = new MediaRecorder(stream);
-    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+    mediaRecorder.ondataavailable = ev => { if (ev.data.size > 0) audioChunks.push(ev.data); };
     mediaRecorder.onstop = async () => {
       stream.getTracks().forEach(t => t.stop());
-      if (!audioChunks.length) return;
+      const durationMs = Date.now() - pttStartTime;
+      if (pttCancelled || !audioChunks.length || durationMs < 600) {
+        if (!pttCancelled && durationMs < 600) {
+          window.showPushBanner('Push to Talk', '🎤 Mic ခလုတ်ကို ဖိထားပြီး စကားပြောပါ (Hold to Talk)');
+        }
+        return;
+      }
       const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/mp4' });
       const reader = new FileReader();
       reader.onloadend = async () => {
@@ -738,20 +822,48 @@ window.toggleVoiceRec = async () => {
       };
       reader.readAsDataURL(blob);
     };
+
     mediaRecorder.start();
     recSeconds = 0;
+    document.getElementById('recTimer').textContent = '0:00';
     document.getElementById('recordingBar').classList.remove('hidden');
     recInterval = setInterval(() => {
       recSeconds++;
       document.getElementById('recTimer').textContent = `0:${recSeconds < 10 ? '0' + recSeconds : recSeconds}`;
-      if (recSeconds >= 20) window.stopAndSendVoice();
+      if (recSeconds >= 30) window.endPushToTalk();
     }, 1000);
-  } catch (e) {
+  } catch (err) {
+    pttActive = false;
+    if (micBtn) micBtn.classList.remove('scale-110', 'ring-4', 'ring-red-200');
     window.showPushBanner('Microphone', 'Browser တွင် Mic Permission ခွင့်ပြုပေးပါ');
   }
 };
-window.stopAndSendVoice = () => { clearInterval(recInterval); document.getElementById('recordingBar').classList.add('hidden'); if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); };
-window.cancelVoiceRec = () => { clearInterval(recInterval); audioChunks = []; document.getElementById('recordingBar').classList.add('hidden'); if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); };
+
+window.endPushToTalk = (e) => {
+  if (e && e.cancelable) e.preventDefault();
+  if (!pttActive) return;
+  pttActive = false;
+
+  const micBtn = document.getElementById('chatMicBtn');
+  if (micBtn) micBtn.classList.remove('scale-110', 'ring-4', 'ring-red-200');
+
+  clearInterval(recInterval);
+  document.getElementById('recordingBar').classList.add('hidden');
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+  }
+};
+
+window.cancelVoiceRec = () => {
+  pttCancelled = true;
+  pttActive = false;
+  const micBtn = document.getElementById('chatMicBtn');
+  if (micBtn) micBtn.classList.remove('scale-110', 'ring-4', 'ring-red-200');
+  clearInterval(recInterval);
+  audioChunks = [];
+  document.getElementById('recordingBar').classList.add('hidden');
+  if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+};
 
 // ==================== LIVE LOCATION SHARING ====================
 function initOrRefreshMap() {
@@ -882,9 +994,19 @@ window.updateMemberEmail = async (mId, email) => {
 window.triggerAvatarUpload = (mId) => { avatarTargetMemberId = mId; document.getElementById('avatarInput').click(); };
 window.handleAvatarFile = async (e) => {
   const file = e.target.files[0]; if (!file || !avatarTargetMemberId) return;
+  e.target.value = '';
   const url = await window.uploadFileOrCompress(file, 'Avatars');
   const m = window.appState.members.find(x => x.id === avatarTargetMemberId);
-  if (m) { m.avatar = url; await window.saveState(); }
+  if (m) {
+    m.avatar = url;
+    if (window.currentUser && window.currentUser.id === m.id) {
+      window.currentUser.avatar = url;
+    }
+    await window.saveState();
+    if (typeof window.renderChatMessagesList === 'function' && Array.isArray(window._lastChatList)) {
+      window.renderChatMessagesList(window._lastChatList);
+    }
+  }
 };
 
 window.enablePushNotifications = () => {
@@ -892,7 +1014,6 @@ window.enablePushNotifications = () => {
   else window.showPushBanner('Notification Ready', 'In-App Alerts များ အဆင်သင့်ဖြစ်ပါပြီ');
 };
 
-// Inject Geometric "楊" Logos into UI Containers
 function renderBrandLogos() {
   if (typeof window.getYangLogoSvg !== 'function') return;
   const pushLogo = document.getElementById('pushLogoBox');
