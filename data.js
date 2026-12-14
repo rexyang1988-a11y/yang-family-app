@@ -1,6 +1,5 @@
 const GOOGLE_CLIENT_ID = "613539962300-tjr5ml93prsmr1c1v5s8jesumg4dloa5.apps.googleusercontent.com";
 
-// Geometric "楊" Brand Logo SVG Generator
 window.getYangLogoSvg = (sizeClass = "w-9 h-9") => `
   <svg class="${sizeClass}" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
     <g fill="currentColor">
@@ -18,7 +17,6 @@ window.getYangLogoSvg = (sizeClass = "w-9 h-9") => `
   </svg>
 `;
 
-// Myanmar Public Holidays (Purple #7C3AED - Calendar Dots & Banner Only, No Ticker/Push Noti)
 const MM_HOLIDAYS = [
   { date: "2026-12-09", title: "Kayin New Year (ကရင်နှစ်သစ်ကူးနေ့)" },
   { date: "2026-12-25", title: "Christmas Day (ခရစ္စမတ်နေ့)" },
@@ -84,8 +82,8 @@ const DEFAULT_STATE = {
     { img: "", caption: "Family Weekend Dinner", posX: 50, posY: 0, zoom: 100 }
   ],
   events: [
-    { id: "e1", type: "event", title: "Family Dinner at Grandpa & Grandma's", date: "2026-12-20", time: "06:30 PM - 09:00 PM", color: "#DC2626", fam: "ALL", assignee: "" },
-    { id: "e2", type: "task", title: "Hao Hao & Hua Hua ကျောင်းကြိုရန်", date: "2026-12-16", time: "03:30 PM", color: "#2563EB", fam: "FAM-02", assignee: "" }
+    { id: "e1", type: "event", title: "Family Dinner at Grandpa & Grandma's", date: "2026-12-20", time: "06:30 PM - 09:00 PM", locationName: "Bahan Family Residence", locationUrl: "", color: "#DC2626", fam: "ALL", assignee: "" },
+    { id: "e2", type: "task", title: "Hao Hao & Hua Hua ကျောင်းကြိုရန်", date: "2026-12-16", time: "03:30 PM", locationName: "International School", locationUrl: "", color: "#2563EB", fam: "FAM-02", assignee: "" }
   ],
   properties: [
     { id: "p1", township: "Bahan (ဗဟန်း)", title: "Family Residence Grant (ဂရံ)", docs: [] },
@@ -186,7 +184,6 @@ window.sanitizeAppStateUrls = (st) => {
   return st;
 };
 
-// Auto Clipart & Category Detector for Home Appliances
 window.detectApplianceCategory = (name = '') => {
   const s = String(name).toLowerCase();
   if (/air|ac|daikin|gree|midea|chigo|split|cooler/.test(s)) return "Air-Con";
@@ -230,6 +227,7 @@ window._fbSaveState = null;
 window._fbSubscribeRealtime = null;
 window._fbSendChat = null;
 window._fbDeleteChatMsg = null;
+window._fbMarkChatSeen = null;
 window._fbSaveLocation = null;
 window._fbEnablePush = null;
 window._fbSignInCredential = null;
@@ -318,32 +316,42 @@ window.openModal = (title, html) => {
 };
 window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
 
+// ==================== FULL IN-APP PDF & PHOTO PREVIEWER + DOWNLOAD ====================
 window.openFileViewer = (url, title = 'Document / Photo') => {
   if (!url || url === '#') return;
-  const isPdf = /\.pdf$/i.test(title) || /\/file\/d\//.test(url);
-  const fixedUrl = window.fixDriveUrl(url, isPdf);
-  const dlUrl = window.getDriveDownloadUrl(url);
+  const driveId = window.extractDriveFileId(url);
+  const isPdf = /\.pdf$/i.test(title) || /\.pdf$/i.test(url) || url.startsWith('data:application/pdf') || /\/file\/d\//.test(url);
 
   if (isPdf) {
-    const driveId = window.extractDriveFileId(url);
-    const previewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fixedUrl;
-    window.openModal(title, `
-      <div class="bg-gray-100 rounded-2xl overflow-hidden border border-gray-200 h-[56dvh]">
-        <iframe src="${previewUrl}" class="w-full h-full border-0"></iframe>
+    const previewSrc = driveId
+      ? `https://drive.google.com/file/d/${driveId}/preview`
+      : url;
+    const openUrl = driveId
+      ? `https://drive.google.com/file/d/${driveId}/view`
+      : url;
+    const dlUrl = driveId
+      ? `https://drive.google.com/uc?export=download&id=${driveId}`
+      : url;
+
+    window.openModal(`📕 ${title}`, `
+      <div class="bg-gray-100 rounded-2xl overflow-hidden border border-gray-200 h-[56dvh] relative">
+        <iframe src="${previewSrc}" class="w-full h-full border-0" allow="autoplay"></iframe>
       </div>
       <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${fixedUrl}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open in Drive</a>
-        <a href="${dlUrl}" download="${title.replace(/[^a-z0-9.]/gi, '_')}" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download PDF</a>
+        <a href="${openUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">↗ Full Screen</a>
+        <a href="${dlUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download PDF</a>
       </div>
     `);
   } else {
-    window.openModal(title, `
+    const fixedUrl = window.fixDriveUrl(url, false);
+    const dlUrl = window.getDriveDownloadUrl(url);
+    window.openModal(`🖼️ ${title}`, `
       <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
         <img src="${fixedUrl}" referrerpolicy="no-referrer" class="max-h-[60dvh] w-auto object-contain rounded-xl" />
       </div>
       <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${fixedUrl}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
-        <a href="${dlUrl}" download="${title.replace(/[^a-z0-9]/gi, '_')}.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+        <a href="${fixedUrl}" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
+        <a href="${dlUrl}" download="${title.replace(/[^a-z0-9.]/gi, '_')}.jpg" target="_blank" rel="noopener noreferrer" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
       </div>
     `);
   }
@@ -396,7 +404,6 @@ window.uploadFileOrCompress = async (file, folder) => {
   const isAvatar = folder === 'Avatars';
   window.showPushBanner('Uploading...', `${file.name} ကို သိမ်းဆည်းနေပါသည်...`);
 
-  // Avatars: Store compact 200x200 (~10KB) directly so EVERY iPhone sees it immediately with 0 Safari cross-site blocking
   if (isImage && isAvatar) {
     const avatarDataUrl = await compressImageToDataUrl(file, 200, 0.74);
     if (avatarDataUrl) {
@@ -433,7 +440,6 @@ window.uploadFileOrCompress = async (file, folder) => {
     }
   }
 
-  // PDF & Other Documents -> Upload to Google Drive via Apps Script
   if (window.appState.appsScriptUrl) {
     try {
       const base64 = await new Promise((resolve, reject) => {
