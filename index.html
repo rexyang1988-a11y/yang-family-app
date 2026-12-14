@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="楊家 Family" />
   <title>楊家 YANG FAMILY — Digital Vault & Management</title>
-  <link rel="manifest" href="./manifest.json?v=4" />
+  <link rel="manifest" href="./manifest.json?v=6" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23DC2626'/%3E%3Cg fill='%23FFFFFF'%3E%3Crect x='118' y='152' width='108' height='22' rx='6'/%3E%3Crect x='161' y='104' width='22' height='304' rx='6'/%3E%3Crect x='122' y='198' width='20' height='190' rx='6'/%3E%3Crect x='202' y='198' width='20' height='190' rx='6'/%3E%3Crect x='254' y='110' width='134' height='104' rx='12' fill='none' stroke='%23FFFFFF' stroke-width='22'/%3E%3Crect x='262' y='152' width='118' height='20'/%3E%3Crect x='244' y='242' width='154' height='22' rx='6'/%3E%3Cpath d='M286 260 L248 398 L272 398 L310 260 Z'/%3E%3Cpath d='M332 260 L294 398 L318 398 L356 260 Z'/%3E%3Cpath d='M364 252 L392 252 L392 372 C392 392 380 402 358 402 L342 402 L342 380 L356 380 C366 380 370 375 370 364 L370 252 Z'/%3E%3C/g%3E%3C/svg%3E" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -17,8 +17,27 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+Myanmar:wght@400;500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body { font-family: 'Inter', 'Noto Sans Myanmar', 'Noto Sans SC', sans-serif; background-color: #F3F4F6; color: #111827; margin: 0; padding: 0; overscroll-behavior-y: contain; }
-    .app-shell { max-width: 440px; margin: 0 auto; min-height: 100dvh; background: #FFFFFF; position: relative; box-shadow: 0 0 40px rgba(0,0,0,0.06); display: flex; flex-direction: column; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Inter', 'Noto Sans Myanmar', 'Noto Sans SC', sans-serif;
+      background-color: #F3F4F6;
+      color: #111827;
+    }
+    .app-shell {
+      max-width: 440px;
+      margin: 0 auto;
+      height: 100dvh;
+      max-height: 100dvh;
+      background: #FFFFFF;
+      position: relative;
+      box-shadow: 0 0 40px rgba(0,0,0,0.06);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .marquee-wrap { overflow: hidden; white-space: nowrap; flex: 1; }
@@ -56,7 +75,7 @@
 
   <div class="app-shell">
     <!-- ==================== LOGIN VIEW ==================== -->
-    <div id="loginView" class="flex-1 flex flex-col justify-between p-6 bg-white">
+    <div id="loginView" class="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between p-6 bg-white">
       <div>
         <div class="flex justify-between items-center">
           <span id="connStatus" class="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">● Ready (Syncing...)</span>
@@ -120,9 +139,10 @@
       <p class="text-[11px] text-gray-400 text-center mt-6">楊家 YANG FAMILY • Private Family PWA</p>
     </div>
 
-    <!-- ==================== MAIN APP SHELL ==================== -->
-    <div id="mainShell" class="hidden flex-1 flex flex-col">
-      <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-gray-100 px-4 py-2.5">
+    <!-- ==================== MAIN APP SHELL (LOCKED TOP & BOTTOM) ==================== -->
+    <div id="mainShell" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+      <!-- PINNED TOP HEADER -->
+      <header class="shrink-0 z-30 bg-white border-b border-gray-100 px-4 py-2.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
             <button id="headerLogoBtn" onclick="navigate('home')" class="w-9 h-9 rounded-full bg-red-600 text-white font-black text-base flex items-center justify-center shrink-0 shadow-sm">楊</button>
@@ -150,8 +170,8 @@
         </div>
       </header>
 
-      <!-- RED NEWS BAR -->
-      <div class="bg-red-600 text-white px-3 py-1.5 flex items-center gap-2 text-xs">
+      <!-- PINNED RED NEWS BAR -->
+      <div class="shrink-0 bg-red-600 text-white px-3 py-1.5 flex items-center gap-2 text-xs">
         <span class="bg-white text-red-600 font-black text-[10px] px-1.5 py-0.5 rounded uppercase tracking-wider shrink-0">NEWS</span>
         <div class="marquee-wrap">
           <div class="marquee-track font-medium" id="newsTickerText">楊家 Yang Family Digital Vault မှ ကြိုဆိုပါသည် •</div>
@@ -159,7 +179,7 @@
       </div>
 
       <!-- ==================== PAGE: HOME ==================== -->
-      <main id="page-home" class="page-view flex-1 p-4 space-y-3.5 overflow-y-auto pb-24">
+      <main id="page-home" class="page-view flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5 pb-6">
         <div class="relative rounded-3xl overflow-hidden bg-red-900 shadow-md h-44">
           <div id="coverSlideImg" class="w-full h-full bg-cover bg-center transition-all duration-500 flex flex-col justify-end p-4">
             <div class="flex items-end justify-between gap-2">
@@ -249,7 +269,7 @@
       </main>
 
       <!-- ==================== PAGE: LIST ==================== -->
-      <section id="page-list" class="page-view hidden flex-1 p-4 space-y-3 overflow-y-auto pb-24">
+      <section id="page-list" class="page-view hidden flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3 pb-6">
         <div class="flex items-center justify-between mb-1">
           <div class="flex items-center gap-2">
             <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold">‹</button>
@@ -311,8 +331,8 @@
       </section>
 
       <!-- ==================== PAGE: CALENDAR & EVENTS ==================== -->
-      <section id="page-calendar" class="page-view hidden flex-1 flex flex-col overflow-y-auto pb-24 bg-white">
-        <div class="px-5 pt-4 pb-2 flex items-center justify-between">
+      <section id="page-calendar" class="page-view hidden flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col pb-6 bg-white">
+        <div class="px-5 pt-4 pb-2 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2.5">
             <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center font-bold">‹</button>
             <h2 class="text-xl font-black tracking-tight text-gray-900">Calendar</h2>
@@ -320,7 +340,7 @@
           <button id="addEventBtn" onclick="openEventModal()" class="text-xs font-extrabold text-red-600 px-2.5 py-1.5 rounded-full bg-red-50">Add new Event</button>
         </div>
 
-        <div class="px-3 py-2 flex items-center justify-between select-none overflow-hidden">
+        <div class="px-3 py-2 flex items-center justify-between select-none overflow-hidden shrink-0">
           <button id="calPrevMonthBtn" onclick="shiftCalMonth(-1)" class="text-lg font-extrabold text-gray-300 hover:text-gray-500 transition truncate max-w-[95px] text-left">Prev</button>
           <button onclick="resetCalToToday()" class="text-2xl font-black text-red-600 tracking-tight px-2 flex items-baseline gap-1.5">
             <span id="calCurrMonthLabel">December</span>
@@ -329,10 +349,10 @@
           <button id="calNextMonthBtn" onclick="shiftCalMonth(1)" class="text-lg font-extrabold text-gray-300 hover:text-gray-500 transition truncate max-w-[95px] text-right">Next</button>
         </div>
 
-        <div class="px-4 pt-2 pb-1 grid grid-cols-7 text-center text-[11px] font-bold text-gray-400">
+        <div class="px-4 pt-2 pb-1 grid grid-cols-7 text-center text-[11px] font-bold text-gray-400 shrink-0">
           <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
         </div>
-        <div id="calendarGrid" class="px-4 pb-4 grid grid-cols-7 gap-y-1 text-center"></div>
+        <div id="calendarGrid" class="px-4 pb-4 grid grid-cols-7 gap-y-1 text-center shrink-0"></div>
 
         <div class="flex-1 bg-gray-50 rounded-t-[28px] border-t border-gray-100 p-4 space-y-3">
           <div class="flex items-center justify-between px-1">
@@ -346,9 +366,9 @@
         </div>
       </section>
 
-      <!-- ==================== PAGE: FAMILY CHAT ==================== -->
-      <section id="page-chat" class="page-view hidden flex-1 flex flex-col overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-gray-100 flex items-center justify-between bg-white">
+      <!-- ==================== PAGE: FAMILY CHAT (INDEPENDENT SCROLL CARD) ==================== -->
+      <section id="page-chat" class="page-view hidden flex-1 min-h-0 flex flex-col overflow-hidden bg-gray-50">
+        <div class="shrink-0 px-4 py-2.5 border-b border-gray-100 flex items-center justify-between bg-white">
           <div class="flex items-center gap-2">
             <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold">‹</button>
             <div>
@@ -358,8 +378,11 @@
           </div>
           <span class="text-[10px] text-gray-400">Text • Photo • Voice</span>
         </div>
-        <div id="chatMessages" class="flex-1 p-4 space-y-2.5 overflow-y-auto bg-gray-50"></div>
-        <div id="recordingBar" class="hidden bg-red-50 border-t border-red-200 px-4 py-2 flex items-center justify-between">
+
+        <!-- ONLY THIS MESSAGE LIST SCROLLS -->
+        <div id="chatMessages" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2.5 bg-gray-50"></div>
+
+        <div id="recordingBar" class="shrink-0 hidden bg-red-50 border-t border-red-200 px-4 py-2 flex items-center justify-between">
           <div class="flex items-center gap-2 text-xs font-bold text-red-600">
             <span class="w-2.5 h-2.5 rounded-full bg-red-600 rec-dot"></span>
             <span>Recording Voice... <span id="recTimer">0:00</span></span>
@@ -369,7 +392,8 @@
             <button onclick="stopAndSendVoice()" class="bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full">Send Voice</button>
           </div>
         </div>
-        <div class="p-3 bg-white border-t border-gray-200 flex items-center gap-2 pb-6">
+
+        <div class="shrink-0 p-2.5 bg-white border-t border-gray-200 flex items-center gap-2">
           <label class="w-9 h-9 rounded-full bg-red-50 text-red-600 flex items-center justify-center text-base cursor-pointer shrink-0">
             📷<input type="file" accept="image/*" class="hidden" onchange="sendChatPhoto(event)" />
           </label>
@@ -380,7 +404,7 @@
       </section>
 
       <!-- ==================== PAGE: LOCATION SHARING ==================== -->
-      <section id="page-location" class="page-view hidden flex-1 p-4 space-y-3 overflow-y-auto pb-24">
+      <section id="page-location" class="page-view hidden flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3 pb-6">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold">‹</button>
@@ -407,7 +431,7 @@
       </section>
 
       <!-- ==================== PAGE: FAMILY VAULT ==================== -->
-      <section id="page-vault" class="page-view hidden flex-1 p-4 space-y-3 overflow-y-auto pb-24">
+      <section id="page-vault" class="page-view hidden flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3 pb-6">
         <div class="flex items-center gap-2">
           <button onclick="navigate('home')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center font-bold">‹</button>
           <h2 class="text-base font-extrabold text-gray-900" data-i18n="cardVault">Family Vault</h2>
@@ -423,8 +447,8 @@
         <div id="vaultContent" class="space-y-3"></div>
       </section>
 
-      <!-- BOTTOM NAVIGATION BAR -->
-      <nav class="sticky bottom-0 z-30 bg-white border-t border-gray-200 px-2 py-2 flex justify-around items-center">
+      <!-- PINNED BOTTOM NAVIGATION BAR -->
+      <nav class="shrink-0 z-30 bg-white border-t border-gray-200 px-2 pt-2 flex justify-around items-center" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
         <button onclick="navigate('home')" data-nav="home" class="nav-btn flex flex-col items-center text-red-600 font-bold text-[10px] gap-0.5"><span class="text-lg">🏠</span><span>Home</span></button>
         <button id="nav-list" onclick="navigate('list')" data-nav="list" class="nav-btn flex flex-col items-center text-gray-400 font-bold text-[10px] gap-0.5"><span class="text-lg">📋</span><span>List</span></button>
         <button onclick="navigate('calendar')" data-nav="calendar" class="nav-btn flex flex-col items-center text-gray-400 font-bold text-[10px] gap-0.5"><span class="text-lg">📅</span><span>Calendar</span></button>
@@ -447,11 +471,41 @@
     </div>
   </div>
 
-  <!-- MODULAR SCRIPT FILES (v=4) -->
-  <script src="./data.js?v=4"></script>
-  <script src="./calendar.js?v=4"></script>
-  <script src="./vault.js?v=4"></script>
-  <script src="./chat-sos.js?v=4"></script>
-  <script type="module" src="./firebase-sync.js?v=4"></script>
+  <!-- MODULAR SCRIPT FILES (v=6) -->
+  <script src="./data.js?v=6"></script>
+  <script src="./calendar.js?v=6"></script>
+  <script src="./vault.js?v=6"></script>
+  <script src="./chat-sos.js?v=6"></script>
+  <script type="module" src="./firebase-sync.js?v=6"></script>
+
+  <!-- SAFE NAVIGATION GUARD -->
+  <script>
+    (function () {
+      const origNav = window.navigate;
+      window.navigate = function (page) {
+        if (window.currentUser && window.currentUser.role === 'kid' && (page === 'list' || page === 'vault')) return;
+        document.querySelectorAll('.page-view').forEach(function (p) { p.classList.add('hidden'); });
+        const target = document.getElementById('page-' + page);
+        if (target) target.classList.remove('hidden');
+        document.querySelectorAll('.nav-btn').forEach(function (b) {
+          const active = b.dataset.nav === page;
+          b.classList.toggle('text-red-600', active);
+          b.classList.toggle('text-gray-400', !active);
+        });
+        try {
+          if (page === 'list' && typeof window.renderListPage === 'function') window.renderListPage();
+          if (page === 'vault' && typeof window.renderVaultTab === 'function') window.renderVaultTab();
+          if (page === 'calendar' && typeof window.renderCalendarPage === 'function') window.renderCalendarPage();
+          if (page === 'location' && typeof origNav === 'function') origNav('location');
+          if (page === 'chat') {
+            const box = document.getElementById('chatMessages');
+            if (box) box.scrollTop = box.scrollHeight;
+          }
+        } catch (err) {
+          console.error('Page render error:', err);
+        }
+      };
+    })();
+  </script>
 </body>
 </html>
