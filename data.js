@@ -54,6 +54,7 @@ const MM_HOLIDAYS = [
 
 const DEFAULT_STATE = {
   appsScriptUrl: "",
+  vaultPin: "8888",
   families: {
     "FAM-01": { name: "Grandparents (U Tun Thein)" },
     "FAM-02": { name: "Eddie & Sandar" },
@@ -110,46 +111,70 @@ const DEFAULT_STATE = {
   ]
 };
 
-window.fixDriveUrl = (url) => {
+window.extractDriveFileId = (url) => {
+  if (!url || typeof url !== 'string') return '';
+  let m = url.match(/lh3\.googleusercontent\.com\/d\/([^/?&#]+)/);
+  if (m && m[1]) return m[1];
+  m = url.match(/[?&]id=([^&]+)/);
+  if (m && m[1]) return m[1];
+  m = url.match(/\/file\/d\/([^/]+)/);
+  if (m && m[1]) return m[1];
+  return '';
+};
+
+window.fixDriveUrl = (url, isPdf = false) => {
   if (!url || typeof url !== 'string') return url;
-  const m = url.match(/drive\.google\.com\/uc\?export=view&id=([^&]+)/);
-  if (m && m[1]) return `https://lh3.googleusercontent.com/d/${m[1]}`;
+  if (url.startsWith('data:')) return url;
+  const id = window.extractDriveFileId(url);
+  if (!id) return url;
+  if (isPdf) return `https://drive.google.com/file/d/${id}/view`;
+  return `https://drive.google.com/thumbnail?id=${id}&sz=w1000`;
+};
+
+window.getDriveDownloadUrl = (url) => {
+  if (!url || typeof url !== 'string') return '#';
+  if (url.startsWith('data:')) return url;
+  const id = window.extractDriveFileId(url);
+  if (id) return `https://drive.google.com/uc?export=download&id=${id}`;
   return url;
 };
 
 window.sanitizeAppStateUrls = (st) => {
   if (!st) return st;
+  if (!st.vaultPin) st.vaultPin = "8888";
   if (!Array.isArray(st.sharedDocs)) st.sharedDocs = JSON.parse(JSON.stringify(DEFAULT_STATE.sharedDocs));
   if (!Array.isArray(st.spaces)) st.spaces = ["Living Room", "Master Bedroom", "Kitchen"];
 
   (st.sharedDocs || []).forEach(sd => {
-    (sd.files || []).forEach(f => { if (f.url) f.url = window.fixDriveUrl(f.url); });
+    (sd.files || []).forEach(f => {
+      if (f.url) f.url = window.fixDriveUrl(f.url, /\.pdf$/i.test(f.name || ''));
+    });
   });
   (st.members || []).forEach(m => {
-    if (m.avatar) m.avatar = window.fixDriveUrl(m.avatar);
-    (m.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
+    if (m.avatar) m.avatar = window.fixDriveUrl(m.avatar, false);
+    (m.docs || []).forEach(d => {
+      if (d.url) d.url = window.fixDriveUrl(d.url, /\.pdf$/i.test(d.name || ''));
+    });
   });
   (st.covers || []).forEach(c => {
-    if (c.img) c.img = window.fixDriveUrl(c.img);
+    if (c.img) c.img = window.fixDriveUrl(c.img, false);
   });
   (st.properties || []).forEach(p => {
-    (p.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
+    (p.docs || []).forEach(d => {
+      if (d.url) d.url = window.fixDriveUrl(d.url, /\.pdf$/i.test(d.name || ''));
+    });
   });
   (st.vehicles || []).forEach(v => {
-    if (v.photo) v.photo = window.fixDriveUrl(v.photo);
-    if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl);
-    if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl);
-    (v.docs || []).forEach(d => {
-      if (!v.wheelTaxDue && /wheel/i.test(d.name)) { v.wheelTaxDue = d.due; v.wheelTaxUrl = window.fixDriveUrl(d.url || ''); }
-      if (!v.insuranceDue && /insur/i.test(d.name)) { v.insuranceDue = d.due; v.insuranceUrl = window.fixDriveUrl(d.url || ''); }
-    });
+    if (v.photo) v.photo = window.fixDriveUrl(v.photo, false);
+    if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl, false);
+    if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl, false);
   });
   (st.appliances || []).forEach(a => {
     if (!a.space) a.space = "Living Room";
     if (!a.category) a.category = window.detectApplianceCategory(a.name);
     if (a.hasWarranty === undefined) a.hasWarranty = Boolean(a.warrantyEnd);
-    if (a.voucherUrl) a.voucherUrl = window.fixDriveUrl(a.voucherUrl);
-    if (a.warrantyCardUrl) a.warrantyCardUrl = window.fixDriveUrl(a.warrantyCardUrl);
+    if (a.voucherUrl) a.voucherUrl = window.fixDriveUrl(a.voucherUrl, false);
+    if (a.warrantyCardUrl) a.warrantyCardUrl = window.fixDriveUrl(a.warrantyCardUrl, false);
   });
   return st;
 };
@@ -197,6 +222,7 @@ window.currentLang = localStorage.getItem('yang_lang') || 'my';
 window._fbSaveState = null;
 window._fbSubscribeRealtime = null;
 window._fbSendChat = null;
+window._fbDeleteChatMsg = null;
 window._fbSaveLocation = null;
 window._fbEnablePush = null;
 window._fbSignInCredential = null;
@@ -285,22 +311,34 @@ window.openModal = (title, html) => {
 };
 window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
 
-// Fullscreen Image / File Previewer
 window.openFileViewer = (url, title = 'Document / Photo') => {
   if (!url || url === '#') return;
-  const isImg = url.startsWith('data:image/') || url.includes('lh3.googleusercontent.com') || /\.(jpe?g|png|webp|gif)$/i.test(url);
-  if (isImg) {
+  const isPdf = /\.pdf$/i.test(title) || /\/file\/d\//.test(url);
+  const fixedUrl = window.fixDriveUrl(url, isPdf);
+  const dlUrl = window.getDriveDownloadUrl(url);
+
+  if (isPdf) {
+    const driveId = window.extractDriveFileId(url);
+    const previewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fixedUrl;
     window.openModal(title, `
-      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
-        <img src="${url}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
+      <div class="bg-gray-100 rounded-2xl overflow-hidden border border-gray-200 h-[56dvh]">
+        <iframe src="${previewUrl}" class="w-full h-full border-0"></iframe>
       </div>
       <div class="grid grid-cols-2 gap-2 pt-2">
-        <a href="${url}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
-        <a href="${url}" download="${title.replace(/[^a-z0-9]/gi, '_')}.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+        <a href="${fixedUrl}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open in Drive</a>
+        <a href="${dlUrl}" download="${title.replace(/[^a-z0-9.]/gi, '_')}" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download PDF</a>
       </div>
     `);
   } else {
-    window.open(url, '_blank');
+    window.openModal(title, `
+      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
+        <img src="${fixedUrl}" referrerpolicy="no-referrer" class="max-h-[60dvh] w-auto object-contain rounded-xl" />
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="${fixedUrl}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
+        <a href="${dlUrl}" download="${title.replace(/[^a-z0-9]/gi, '_')}.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+      </div>
+    `);
   }
 };
 
@@ -327,19 +365,19 @@ window.broadcastFamilyPush = (title, body) => {
   } catch (e) {}
 };
 
-function compressImageToDataUrl(file) {
+function compressImageToDataUrl(file, maxDim = 1000, quality = 0.78) {
   return new Promise((resolve) => {
     const img = new Image();
     const objUrl = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(objUrl);
       const canvas = document.createElement('canvas');
-      const max = 1200;
       let w = img.width, h = img.height;
-      if (w > max) { h = Math.round(h * (max / w)); w = max; }
+      if (w > h && w > maxDim) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+      else if (h >= w && h > maxDim) { w = Math.round(w * (maxDim / h)); h = maxDim; }
       canvas.width = w; canvas.height = h;
       canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      resolve(canvas.toDataURL('image/jpeg', 0.82));
+      resolve(canvas.toDataURL('image/jpeg', quality));
     };
     img.onerror = () => resolve(null);
     img.src = objUrl;
@@ -348,10 +386,11 @@ function compressImageToDataUrl(file) {
 
 window.uploadFileOrCompress = async (file, folder) => {
   const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+  const isAvatar = folder === 'Avatars';
   window.showPushBanner('Uploading...', `${file.name} ကို သိမ်းဆည်းနေပါသည်...`);
 
   if (isImage) {
-    const compressedDataUrl = await compressImageToDataUrl(file);
+    const compressedDataUrl = await compressImageToDataUrl(file, isAvatar ? 256 : 1000, isAvatar ? 0.76 : 0.78);
     if (compressedDataUrl && window.appState.appsScriptUrl) {
       try {
         const cleanName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
@@ -368,7 +407,7 @@ window.uploadFileOrCompress = async (file, folder) => {
         const data = await res.json();
         if (data?.url) {
           window.showPushBanner('Uploaded', 'Google Drive သို့ ပုံတင်ပြီးပါပြီ');
-          return window.fixDriveUrl(data.url);
+          return window.fixDriveUrl(data.url, false);
         }
       } catch (e) {}
     }
@@ -400,7 +439,7 @@ window.uploadFileOrCompress = async (file, folder) => {
       const data = await res.json();
       if (data?.url) {
         window.showPushBanner('Uploaded', 'Google Drive သို့ PDF/ဖိုင် တင်ပြီးပါပြီ');
-        return window.fixDriveUrl(data.url);
+        return window.fixDriveUrl(data.url, true);
       }
     } catch (e) {}
   }
