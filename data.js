@@ -1,5 +1,23 @@
 const GOOGLE_CLIENT_ID = "613539962300-tjr5ml93prsmr1c1v5s8jesumg4dloa5.apps.googleusercontent.com";
 
+// Geometric "楊" Brand Logo SVG Generator
+window.getYangLogoSvg = (sizeClass = "w-9 h-9") => `
+  <svg class="${sizeClass}" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <g fill="currentColor">
+      <rect x="19" y="29" width="22" height="5" rx="1.5"/>
+      <rect x="27.5" y="18" width="5" height="64" rx="1.5"/>
+      <rect x="19.5" y="39" width="4.5" height="39" rx="1.5"/>
+      <rect x="36" y="39" width="4.5" height="39" rx="1.5"/>
+      <rect x="49" y="20" width="28" height="21" rx="3" fill="none" stroke="currentColor" stroke-width="5"/>
+      <rect x="50" y="28.5" width="26" height="4.5"/>
+      <rect x="47" y="47" width="32" height="5" rx="1.5"/>
+      <path d="M56 51 L48 81 L53.5 81 L61.5 51 Z"/>
+      <path d="M66 51 L58 81 L63.5 81 L71.5 51 Z"/>
+      <path d="M73 49 L79 49 L79 75 C79 79.5 76.5 82 71.5 82 L68 82 L68 77 L71 77 C73.2 77 74 76 74 73.5 L74 49 Z"/>
+    </g>
+  </svg>
+`;
+
 // Myanmar Public Holidays (Purple #7C3AED - Calendar Dots & Banner Only, No Ticker/Push Noti)
 const MM_HOLIDAYS = [
   { date: "2026-12-09", title: "Kayin New Year (ကရင်နှစ်သစ်ကူးနေ့)" },
@@ -16,7 +34,7 @@ const MM_HOLIDAYS = [
   { date: "2027-04-14", title: "Thingyan Festival (မဟာသင်္ကြန်အကျနေ့)" },
   { date: "2027-04-15", title: "Thingyan Festival (မဟာသင်္ကြန်အကြတ်နေ့)" },
   { date: "2027-04-16", title: "Thingyan Festival (မဟာသင်္ကြန်အတက်နေ့)" },
-  { date: "2027-04-17", title: "Myanmar New Year Day (မြန်မာနှစ်ဆန်းတစ်ရက်နေ့)" },
+  { date: "2027-04-17", title: "Myanmar New Year Day (မြန်ာနှစ်ဆန်းတစ်ရက်နေ့)" },
   { date: "2027-05-01", title: "Labour Day (ကမ္ဘာ့အလုပ်သမားနေ့)" },
   { date: "2027-05-17", title: "Eid al-Adha (အီဒွလ်အဿွဟာနေ့)" },
   { date: "2027-05-20", title: "Full Moon Day of Kasone (ကဆုန်လပြည့်ဗုဒ္ဓနေ့)" },
@@ -42,6 +60,11 @@ const DEFAULT_STATE = {
     "FAM-03": { name: "Chris & Kate" },
     "FAM-04": { name: "Rex & Mwee" }
   },
+  sharedDocs: [
+    { id: "sd1", category: "သန်းခေါင်စာရင်း (Household List)", files: [] },
+    { id: "sd2", category: "လက်ထပ်စာချုပ်များ (Marriage Certificates)", files: [] }
+  ],
+  spaces: ["Living Room", "Master Bedroom", "Kitchen"],
   members: [
     { id: "m1", fam: "FAM-01", name: "U Tun Thein", nick: "Grandpa", role: "adult", email: "", avatar: "", blood: "O+", allergy: "None", insurance: "", passportExp: "2027-05-15", licenseExp: "2027-08-20", docs: [], checkups: [] },
     { id: "m2", fam: "FAM-01", name: "Daw Khin Khin Nwe", nick: "Grandma", role: "adult", email: "", avatar: "", blood: "A+", allergy: "None", insurance: "", passportExp: "2027-05-15", licenseExp: "", docs: [], checkups: [] },
@@ -56,8 +79,8 @@ const DEFAULT_STATE = {
     { id: "m11", fam: "FAM-04", name: "Thet Htar Thuzar", nick: "Mwee", role: "adult", email: "thethtar.thuzar.8.09@gmail.com", avatar: "", blood: "B+", allergy: "None", insurance: "", passportExp: "2027-06-15", licenseExp: "2028-02-20", docs: [], checkups: [] }
   ],
   covers: [
-    { img: "", caption: "Yang Family Heritage & Unity • 楊家" },
-    { img: "", caption: "Family Weekend Dinner" }
+    { img: "", caption: "Yang Family Heritage & Unity • 楊家", posX: 50, posY: 0, zoom: 100 },
+    { img: "", caption: "Family Weekend Dinner", posX: 50, posY: 0, zoom: 100 }
   ],
   events: [
     { id: "e1", type: "event", title: "Family Dinner at Grandpa & Grandma's", date: "2026-12-20", time: "06:30 PM - 09:00 PM", color: "#DC2626", fam: "ALL", assignee: "" },
@@ -69,24 +92,24 @@ const DEFAULT_STATE = {
   ],
   vehicles: [
     {
-      id: "v1", name: "GAC Aion V (EV)", plate: "YGN-1A-8888",
-      docs: [
-        { id: "vd1", name: "Wheel Tax (ဝှီးတက်)", due: "2027-01-10", url: "" },
-        { id: "vd2", name: "Vehicle Insurance", due: "2027-02-15", url: "" }
-      ],
+      id: "v1", name: "GAC Aion V", plate: "YGN 9S/2971", fuelType: "EV", owner: "Rex", photo: "",
+      wheelTaxDue: "2027-01-10", wheelTaxUrl: "",
+      insuranceDue: "2027-02-15", insuranceUrl: "",
+      docs: [],
       logs: [{ date: "2026-11-10", note: "10,000 km Check & Filter", cost: 85000 }]
     }
   ],
   appliances: [
     {
-      id: "a1", name: "Living Room Air-Con (Daikin)", buyDate: "2025-05-01", warrantyEnd: "2028-05-01",
-      nextMaint: "2026-12-25", alarmOn: true,
+      id: "a1", space: "Living Room", category: "Air-Con", name: "Living Room Air-Con (Daikin)",
+      buyDate: "2025-05-01", price: 1850000, voucherUrl: "",
+      hasWarranty: true, warrantyEnd: "2028-05-01", warrantyCardUrl: "",
+      lastMaint: "2026-06-15", nextMaint: "2026-12-25",
       repairs: [{ date: "2026-06-15", note: "Gas Refill & Coil Wash", cost: 45000 }]
     }
   ]
 };
 
-// Convert legacy Drive uc?export=view links into Safari-compatible lh3 image links
 window.fixDriveUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
   const m = url.match(/drive\.google\.com\/uc\?export=view&id=([^&]+)/);
@@ -96,6 +119,12 @@ window.fixDriveUrl = (url) => {
 
 window.sanitizeAppStateUrls = (st) => {
   if (!st) return st;
+  if (!Array.isArray(st.sharedDocs)) st.sharedDocs = JSON.parse(JSON.stringify(DEFAULT_STATE.sharedDocs));
+  if (!Array.isArray(st.spaces)) st.spaces = ["Living Room", "Master Bedroom", "Kitchen"];
+
+  (st.sharedDocs || []).forEach(sd => {
+    (sd.files || []).forEach(f => { if (f.url) f.url = window.fixDriveUrl(f.url); });
+  });
   (st.members || []).forEach(m => {
     if (m.avatar) m.avatar = window.fixDriveUrl(m.avatar);
     (m.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
@@ -106,7 +135,52 @@ window.sanitizeAppStateUrls = (st) => {
   (st.properties || []).forEach(p => {
     (p.docs || []).forEach(d => { if (d.url) d.url = window.fixDriveUrl(d.url); });
   });
+  (st.vehicles || []).forEach(v => {
+    if (v.photo) v.photo = window.fixDriveUrl(v.photo);
+    if (v.wheelTaxUrl) v.wheelTaxUrl = window.fixDriveUrl(v.wheelTaxUrl);
+    if (v.insuranceUrl) v.insuranceUrl = window.fixDriveUrl(v.insuranceUrl);
+    // Migrate legacy vehicle docs if present
+    (v.docs || []).forEach(d => {
+      if (!v.wheelTaxDue && /wheel/i.test(d.name)) { v.wheelTaxDue = d.due; v.wheelTaxUrl = window.fixDriveUrl(d.url || ''); }
+      if (!v.insuranceDue && /insur/i.test(d.name)) { v.insuranceDue = d.due; v.insuranceUrl = window.fixDriveUrl(d.url || ''); }
+    });
+  });
+  (st.appliances || []).forEach(a => {
+    if (!a.space) a.space = "Living Room";
+    if (!a.category) a.category = window.detectApplianceCategory(a.name);
+    if (a.hasWarranty === undefined) a.hasWarranty = Boolean(a.warrantyEnd);
+    if (a.voucherUrl) a.voucherUrl = window.fixDriveUrl(a.voucherUrl);
+    if (a.warrantyCardUrl) a.warrantyCardUrl = window.fixDriveUrl(a.warrantyCardUrl);
+  });
   return st;
+};
+
+// Auto Clipart & Category Detector for Home Appliances
+window.detectApplianceCategory = (name = '') => {
+  const s = name.toLowerCase();
+  if (/air|ac|daikin|gree|midea|chigo|split|cooler/.test(s)) return "Air-Con";
+  if (/fridge|refrigerator|freezer|ရေခဲ/.test(s)) return "Refrigerator";
+  if (/wash|laundry|dryer|အဝတ်လျှော်/.test(s)) return "Washing Machine";
+  if (/tv|television|oled|qled|တီဗီ/.test(s)) return "TV";
+  if (/water|heater|geyser|pump|purifier|ရေပူ|ရေစစ်/.test(s)) return "Water System";
+  if (/rice|oven|microwave|stove|hood|induction|ထမင်း|မီးဖို/.test(s)) return "Kitchen";
+  if (/solar|inverter|battery|ups|မီးစက်/.test(s)) return "Power & Solar";
+  return "General";
+};
+
+window.getApplianceClipart = (categoryOrName = '') => {
+  const cat = window.detectApplianceCategory(categoryOrName);
+  const map = {
+    "Air-Con": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="6" y="14" width="52" height="24" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="3"/><line x1="14" y1="31" x2="50" y2="31" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="21" r="2.5" fill="#10B981"/><path d="M20 43 Q17 49 20 54 M32 43 Q29 49 32 54 M44 43 Q41 49 44 54" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`,
+    "Refrigerator": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="16" y="6" width="32" height="52" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="3"/><line x1="16" y1="26" x2="48" y2="26" stroke="#059669" stroke-width="3"/><line x1="22" y1="13" x2="22" y2="21" stroke="#059669" stroke-width="3" stroke-linecap="round"/><line x1="22" y1="32" x2="22" y2="44" stroke="#059669" stroke-width="3" stroke-linecap="round"/></svg>`,
+    "Washing Machine": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="8" width="40" height="48" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-width="3"/><line x1="12" y1="19" x2="52" y2="19" stroke="#0284C7" stroke-width="2.5"/><circle cx="20" cy="13.5" r="2" fill="#0284C7"/><circle cx="27" cy="13.5" r="2" fill="#0284C7"/><circle cx="32" cy="37" r="11" fill="#BAE6FD" stroke="#0284C7" stroke-width="3"/></svg>`,
+    "TV": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="8" y="12" width="48" height="32" rx="5" fill="#F5F3FF" stroke="#7C3AED" stroke-width="3"/><line x1="22" y1="52" x2="42" y2="52" stroke="#7C3AED" stroke-width="3" stroke-linecap="round"/><line x1="32" y1="44" x2="32" y2="52" stroke="#7C3AED" stroke-width="3"/></svg>`,
+    "Water System": `<svg viewBox="0 0 64 64" class="w-9 h-9"><path d="M32 10 C32 10 16 28 16 40 C16 49 23 56 32 56 C41 56 48 49 48 40 C48 28 32 10 32 10 Z" fill="#ECFEFF" stroke="#0891B2" stroke-width="3"/></svg>`,
+    "Kitchen": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="12" y="20" width="40" height="32" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="3"/><circle cx="24" cy="36" r="6" fill="#FDE68A" stroke="#D97706" stroke-width="2.5"/><line x1="38" y1="30" x2="46" y2="30" stroke="#D97706" stroke-width="3" stroke-linecap="round"/><line x1="38" y1="38" x2="46" y2="38" stroke="#D97706" stroke-width="3" stroke-linecap="round"/></svg>`,
+    "Power & Solar": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="40" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><path d="M34 22 L25 35 H33 L30 46 L39 33 H31 Z" fill="#DC2626"/></svg>`,
+    "General": `<svg viewBox="0 0 64 64" class="w-9 h-9"><rect x="14" y="14" width="36" height="36" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="3"/><circle cx="32" cy="32" r="7" fill="#FCA5A5" stroke="#DC2626" stroke-width="2.5"/></svg>`
+  };
+  return map[cat] || map["General"];
 };
 
 function loadInitialState() {
@@ -212,6 +286,25 @@ window.openModal = (title, html) => {
 };
 window.closeModal = () => document.getElementById('modalBackdrop').classList.add('hidden');
 
+// Fullscreen Image / File Previewer
+window.openFileViewer = (url, title = 'Document / Photo') => {
+  if (!url || url === '#') return;
+  const isImg = url.startsWith('data:image/') || url.includes('lh3.googleusercontent.com') || /\.(jpe?g|png|webp|gif)$/i.test(url);
+  if (isImg) {
+    window.openModal(title, `
+      <div class="bg-gray-900 rounded-2xl overflow-hidden flex items-center justify-center p-2">
+        <img src="${url}" class="max-h-[62dvh] w-auto object-contain rounded-xl" />
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <a href="${url}" target="_blank" class="py-2.5 rounded-xl bg-gray-100 text-gray-800 font-bold text-center">Open Full</a>
+        <a href="${url}" download="${title.replace(/[^a-z0-9]/gi, '_')}.jpg" target="_blank" class="py-2.5 rounded-xl bg-red-600 text-white font-bold text-center">⬇ Download</a>
+      </div>
+    `);
+  } else {
+    window.open(url, '_blank');
+  }
+};
+
 window.showPushBanner = (title, body) => {
   document.getElementById('pushTitle').textContent = title;
   document.getElementById('pushBody').textContent = body;
@@ -286,7 +379,7 @@ window.uploadFileOrCompress = async (file, folder) => {
     }
   }
 
-  // Non-image documents (PDF, etc.)
+  // PDF & Other Documents -> Upload to Google Drive via Apps Script
   if (window.appState.appsScriptUrl) {
     try {
       const base64 = await new Promise((resolve, reject) => {
@@ -297,29 +390,22 @@ window.uploadFileOrCompress = async (file, folder) => {
       });
       const res = await fetch(window.appState.appsScriptUrl, {
         method: 'POST',
-        body: JSON.stringify({ action: 'upload', folder, fileName: file.name, mimeType: file.type, base64 })
+        body: JSON.stringify({
+          action: 'upload',
+          folder,
+          fileName: file.name,
+          mimeType: file.type || 'application/pdf',
+          base64
+        })
       });
       const data = await res.json();
       if (data?.url) {
-        window.showPushBanner('Uploaded', 'Google Drive သို့ ဖိုင်တင်ပြီးပါပြီ');
+        window.showPushBanner('Uploaded', 'Google Drive သို့ PDF/ဖိုင် တင်ပြီးပါပြီ');
         return window.fixDriveUrl(data.url);
       }
     } catch (e) {}
   }
 
-  window.showPushBanner('Apps Script Needed', 'PDF/Document ဖိုင်တင်ရန် Admin Settings ထဲတွင် Google Apps Script URL အရင်ထည့်ပါ');
+  window.showPushBanner('Apps Script Needed', 'PDF ဖိုင်တင်ရန် Admin Settings ထဲတွင် Google Apps Script URL အရင်ထည့်ပါ');
   return '#';
 };
-
-// Automatically sanitize legacy Drive URLs whenever UI refreshes
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof window.refreshAllUI === 'function') {
-    const _origRefresh = window.refreshAllUI;
-    window.refreshAllUI = () => {
-      window.sanitizeAppStateUrls(window.appState);
-      if (window.currentUser?.avatar) window.currentUser.avatar = window.fixDriveUrl(window.currentUser.avatar);
-      _origRefresh();
-    };
-    window.refreshAllUI();
-  }
-});
