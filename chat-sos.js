@@ -586,7 +586,7 @@ window.addNewCoverPhoto = async (e) => {
   await window.saveState(); window.openCoverAdjuster(newIdx);
 };
 
-// ==================== FAMILY CHAT (TIMESTAMPS, DELETE FOR EVERYONE, PUSH-TO-TALK) ====================
+// ==================== FAMILY CHAT (TIMESTAMPS, IN-APP DELETE FOR EVERYONE, PUSH-TO-TALK) ====================
 function formatChatMinute(ts) {
   if (!ts) return '';
   const ms = typeof ts === 'number' ? ts : (ts.toMillis ? ts.toMillis() : Number(ts));
@@ -606,13 +606,30 @@ function linkifySafeText(rawText = '') {
   );
 }
 
-window.deleteChatMessage = async (idx) => {
+// Step 1: Open reliable in-app confirmation modal (works 100% on iPhone PWA)
+window.deleteChatMessage = (idx) => {
   const m = window._lastChatList?.[idx];
   if (!m) return;
   if (m.senderId !== window.currentUser?.id && !window.currentUser?.isAdmin) return;
-  if (!confirm('ဤပုံ/မက်ဆေ့ချ်ကို အားလုံးဆီမှ အပြီးတိုင် ဖျက်မည်လား? (Data မကျန်အောင် ဖျက်ပါမည်)')) return;
 
+  window.openModal('🗑️ အားလုံးဆီမှ ပုံဖျက်မည်', `
+    <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 text-center space-y-2">
+      <p class="text-xs font-extrabold text-red-800">ဤပုံ/မက်ဆေ့ချ်ကို အားလုံးဆီမှ အပြီးတိုင် ဖျက်မည်လား?</p>
+      <p class="text-[11px] text-red-600">မိသားစုဝင်အားလုံး၏ ဖုန်းနှင့် Server/Drive ထဲမှပါ Data မကျန်အောင် အပြီးတိုင် ဖျက်ပစ်ပါမည်။</p>
+    </div>
+    <div class="grid grid-cols-2 gap-2 pt-1">
+      <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-800 font-bold">Cancel</button>
+      <button type="button" onclick="executeDeleteChatMessage(${idx})" class="py-3 rounded-xl bg-red-600 text-white font-bold shadow-sm">🗑️ အပြီးဖျက်မည်</button>
+    </div>
+  `);
+};
+
+// Step 2: Execute permanent deletion from Google Drive & Firestore
+window.executeDeleteChatMessage = async (idx) => {
+  const m = window._lastChatList?.[idx];
   window.closeModal();
+  if (!m) return;
+
   window.showPushBanner('Deleting...', 'အားလုံးဆီမှ အပြီးတိုင် ဖျက်နေပါသည်...');
 
   if (m.mediaUrl && window.appState.appsScriptUrl && typeof window.extractDriveFileId === 'function') {
@@ -950,7 +967,8 @@ window.openAdminSettings = () => {
   window.openModal('⚙️ Family Admin Settings', `
     <div class="space-y-2">
       <p class="font-extrabold text-red-600">1. Google Apps Script URL (Drive, Noti & Backup)</p>
-      <input id="inpScriptUrl" type="url" value="${escChatHtml(window.appState.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs" />
+      <p class="text-[10px] text-gray-500">script.google.com > Deploy > Manage deployments မှ Web app URL ကို ထည့်ပါ—</p>
+      <input id="inpScriptUrl" type="url" value="${escChatHtml(window.appState.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-gray-300 rounded-xl p-2.5 text-xs font-semibold" />
       <div class="grid grid-cols-2 gap-2">
         <button onclick="saveScriptUrl()" class="py-2 rounded-xl bg-gray-900 text-white font-bold">Save URL</button>
         <button onclick="triggerManualBackup()" class="py-2 rounded-xl bg-emerald-600 text-white font-bold">☁️ Backup Now</button>
@@ -964,7 +982,9 @@ window.openAdminSettings = () => {
 };
 
 window.saveScriptUrl = async () => {
-  window.appState.appsScriptUrl = document.getElementById('inpScriptUrl').value.trim();
+  const url = document.getElementById('inpScriptUrl').value.trim();
+  window.appState.appsScriptUrl = url;
+  try { localStorage.setItem('yang_apps_script_url', url); } catch (e) {}
   await window.saveState();
   window.showPushBanner('Saved', 'Google Apps Script URL သိမ်းဆည်းပြီးပါပြီ');
 };
